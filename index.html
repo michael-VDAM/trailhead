@@ -795,6 +795,7 @@ function loadLocal() {
   try { tasks = JSON.parse(localStorage.getItem('trailhead-tasks-v1') || 'null'); } catch { tasks = null; }
   if (!Array.isArray(tasks)) seedTasks();
   if (migrateTasks(tasks)) saveTasks();
+  if (adoptNewSeeds(tasks)) saveTasks();
   // TJ's store-rearrangement migration (also fixes items mis-filed under Misc).
   let gDirty = migrateGrocery(grocery);
   gDirty = dedupeGrocery(grocery) || gDirty;
@@ -2231,6 +2232,14 @@ const DEFAULT_TASKS = [
   { id: 'seed-oil',          name: 'Car oil change',            cat: 'Car',    every: 6, unit: 'month', who: '' },
   { id: 'seed-cat-bowl',     name: "Cat's water bowl",          cat: 'Pets',   every: 1, unit: 'week',  who: '' },
   { id: 'seed-plants',       name: 'Water the plants',          cat: 'Plants', every: 1, unit: 'week',  who: '' },
+  // Lawn feeding is SEASONAL, not "x months after I last did it", so these carry a
+  // real `next` date instead of starting today. Tall fescue, per UT Extension W1068:
+  // cool-season lawns get nitrogen in March and again in Sep/Oct-Nov. Scotts WinterGuard
+  // is a once-per-fall product - its own label says "apply once in the fall".
+  { id: 'seed-lawn-fall',    name: 'Lawn: WinterGuard (fall feed)', cat: 'Plants', every: 12, unit: 'month', who: '',
+    next: '2027-10-25', note: 'Once per fall only. UT Extension: Sep + Oct/Nov for cool-season grass.' },
+  { id: 'seed-lawn-spring',  name: 'Lawn: spring feeding',          cat: 'Plants', every: 12, unit: 'month', who: '',
+    next: '2027-03-15', note: 'About 0.5 lb N per 1000 sq ft. NOT February - too early, pushes top growth. Pre-emergent goes down the same trip, at 55F soil.' },
 ];
 const SEED_BY_NAME = Object.fromEntries(DEFAULT_TASKS.map(d => [d.name, d.id]));
 
@@ -2247,7 +2256,10 @@ function saveTasks() {
 // because its tombstone's ts beats the seed's zero.
 function seedTasks() {
   const t = todayIso();
-  tasks = DEFAULT_TASKS.map(d => ({ ...d, last: null, next: t, note: '', hist: [] }));
+  // A seed may carry its own `next` (seasonal chores like lawn feeding); everything
+  // else starts due today. Same for `note`, so a seed can ship its own reminder text.
+  tasks = DEFAULT_TASKS.map(d => ({ ...d, last: d.last ?? null, next: d.next ?? t,
+                                    note: d.note ?? '', hist: [] }));
   saveTasks();
 }
 // Which of two copies of the same starter chore is the one worth keeping.
@@ -2282,6 +2294,24 @@ function migrateTasks(arr) {
   }
   return dirty;
 }
+// Chores added to DEFAULT_TASKS after someone already installed the app. seedTasks()
+// only ever runs on a device with NO task list, so a new starter chore would otherwise
+// reach new installs only and never an existing one (the lawn feeds, 2026-11-09).
+// Checks the RAW array, not live(), so a chore the user deleted stays deleted - its
+// tombstone still carries the id.
+function adoptNewSeeds(arr) {
+  if (!Array.isArray(arr)) return false;
+  const have = new Set(arr.map(t => t.id));
+  let dirty = false;
+  for (const d of DEFAULT_TASKS) {
+    if (have.has(d.id)) continue;
+    arr.push({ ...d, last: d.last ?? null, next: d.next ?? todayIso(),
+               note: d.note ?? '', hist: [] });
+    dirty = true;
+  }
+  return dirty;
+}
+
 // Calendar-correct interval math (month/year land on the same day-of-month).
 function addInterval(iso, n, unit) {
   const d = new Date(iso + 'T12:00:00');
