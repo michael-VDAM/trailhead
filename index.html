@@ -399,8 +399,10 @@
     .pn-w.show, .pn-b.show { background: #ffd166; border-color: #d9a400; color: #1c2b3a; }
     .pn-kb button:disabled { cursor: default; }
     .pn-mid { display: block; font-size: 9px; font-weight: 700; color: #7f97ac; margin-bottom: 2px; }
-    .pn-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .pn-choices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
     .pn-choice { background: var(--panel3); border: 1px solid var(--border); color: var(--text); border-radius: 12px; padding: 15px 8px; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .pn-choice.pn-spot { padding: 5px; min-width: 0; }
+    .pn-choice.pn-spot .pn-staff { min-height: 0; padding: 0; }
     .pn-choice.ok { background: var(--success); border-color: var(--success); color: #fff; }
     .pn-choice.bad { background: var(--danger); border-color: var(--danger); color: #fff; }
     .pn-fb { margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; font-size: 14px; line-height: 1.4; font-weight: 700; }
@@ -3714,6 +3716,7 @@ const PN_DECKS = {
   bass: { name: 'Bass clef notes', short: 'Bass', em: '🎹', kind: 'note', start: 3,
     pool: ['c/4', 'f/3', 'c/3', 'a/3', 'd/3', 'g/3', 'e/3', 'b/3', 'g/2', 'b/2', 'a/2', 'f/2', 'e/2', 'f#/3', 'bb/2', 'c#/3', 'eb/3', 'g#/2', 'ab/2', 'd/4', 'e/4', 'd/2', 'c/2', 'f/4', 'b/1', 'g/4', 'a/1', 'a/4', 'g/1'] },
   both: { name: 'Both clefs', short: 'Both', em: '🎶', kind: 'note' },
+  spot: { name: 'Spot the note', short: 'Spot note', em: '🔍', kind: 'spot' },   // the reverse: see a letter, pick the staff. Uses the treble + bass notes she has open
   melody: { name: 'Melodies', short: 'Melody', em: '📖', kind: 'melody' },
   interval: { name: 'Steps and skips', short: 'Steps', em: '↕️', kind: 'choice', start: 5,
     pool: ['same', 'stepup', 'stepdown', 'skipup', 'skipdown', 'leapup', 'leapdown'] },
@@ -3730,7 +3733,7 @@ const PN_DECKS = {
 };
 // Beginner → advanced, left to right: learn the keyboard, read each clef, count beats, read shapes,
 // put both clefs together, read tunes, then scales → key signatures (built from scales) → chords.
-const PN_ORDER = ['find', 'treble', 'bass', 'rhythm', 'interval', 'both', 'melody', 'scale', 'keysig', 'chord'];
+const PN_ORDER = ['find', 'treble', 'bass', 'spot', 'rhythm', 'interval', 'both', 'melody', 'scale', 'keysig', 'chord'];
 const PN_LANDMARK = {
   'treble|c/4': 'Middle C, on its own little line below the staff.',
   'treble|g/4': 'Treble G: the treble clef curls around this line.',
@@ -3836,6 +3839,7 @@ function pnMelodyId() {
 }
 function pnCard(id) {
   if (id.startsWith('melody|')) { const [, clef, ks] = id.split('|'); return { id, deck: 'melody', type: 'melody', clef, keys: ks.split(',') }; }
+  if (id.startsWith('spot|')) { const [, clef, key] = id.split('|'); return { id, deck: 'spot', type: 'spot', clef, key }; }
   const [deck, item] = id.split('|');
   if (deck === 'interval') return { id, deck, type: 'interval', item, ...pnIntervalKeys(item) };   // a fresh example of that distance each time
   return PN_DECKS[deck].kind === 'note' ? { id, deck, type: 'note', clef: deck, key: item } : { id, deck, type: deck, item };
@@ -3844,7 +3848,7 @@ function pnAnswerText(c) {
   if (c.type === 'rhythm') return typeof c.item === 'number' ? pnBeatText(c.item) : pnBeatText(PN_BEATS[c.item]);
   if (c.type === 'interval') return PN_INAME[c.item];
   if (c.type === 'melody') return c.keys.map(pnLetter).join(' ');
-  if (c.type === 'note') return pnLetter(c.key);
+  if (c.type === 'note' || c.type === 'spot') return pnLetter(c.key);
   if (c.type === 'find') return pnNice(c.item);
   if (c.type === 'chord') { const r = pnRootOf(c.item); return pnNice(r.l.toUpperCase() + r.acc) + (r.minor ? ' minor' : ' major'); }
   return pnNice(c.item) + ' major';
@@ -3852,6 +3856,7 @@ function pnAnswerText(c) {
 function pnChoiceText(deck, item) { return pnAnswerText({ type: deck, item }); }
 function pnWhy(c) {
   if (c.type === 'rhythm') return `${PN_RNAME[c.item]}: ${PN_RWHY[c.item]}`;
+  if (c.type === 'spot') return pnWhy({ ...c, type: 'note', id: c.clef + '|' + c.key });
   if (c.type === 'interval') return 'Line to the next space (or space to the next line) is a step. Line to line, or space to space, is a skip. Bigger than that is a leap.';
   if (c.type === 'melody') return 'Read left to right. Tip: watch whether each note steps up, steps down, or stays the same.';
   if (c.type === 'find') {
@@ -3879,7 +3884,7 @@ function pnWhy(c) {
   return 'Notes: ' + pnChordKeys(c.item).map(pnLetter).join(' – ') + (r.minor ? '. Minor: the middle note is one half step lower than in major.' : '. Major: root, then 4 half steps up, then 3 more.');
 }
 function pnShowPcs(c) {        // keys to light up on the keyboard once a card is answered
-  if (c.type === 'note' || c.type === 'find') return [pnCardPc(c)];
+  if (c.type === 'note' || c.type === 'spot' || c.type === 'find') return [pnCardPc(c)];
   if (c.type === 'scale') return pnScaleKeys(c.item).map(pnPc);
   if (c.type === 'chord') return pnChordKeys(c.item).map(pnPc);
   return pnScaleKeys(c.item).map(pnPc);                    // a key signature's notes = its major scale
@@ -3889,6 +3894,7 @@ function pnShowPcs(c) {        // keys to light up on the keyboard once a card i
 function pnLevel(deck) { const D = PN_DECKS[deck]; return Math.min(D.pool.length, piano.level[deck] || D.start); }
 function pnUnlocked(deck) {
   if (deck === 'both') return [...pnUnlocked('treble'), ...pnUnlocked('bass')];
+  if (deck === 'spot') return pnUnlocked('both').map(id => 'spot|' + id);
   return PN_DECKS[deck].pool.slice(0, pnLevel(deck)).map(x => deck + '|' + x);
 }
 function pnStat(id) { return piano.cards[id] ||= { b: 0, s: 0, r: 0 }; }
@@ -3901,7 +3907,7 @@ function pnRecord(id, ok) {
 }
 // Open the next item once every open card has been answered right twice in a row.
 function pnMaybeUnlock(deck) {
-  if (deck === 'both' || deck === 'melody') return pnMaybeUnlock('treble') || pnMaybeUnlock('bass');
+  if (deck === 'both' || deck === 'melody' || deck === 'spot') return pnMaybeUnlock('treble') || pnMaybeUnlock('bass');
   const D = PN_DECKS[deck]; if (!D || !D.pool) return null;
   const lv = pnLevel(deck);
   if (lv >= D.pool.length) return null;
@@ -3920,6 +3926,14 @@ function pnChoices(c, n = 4) {
   if (c.type === 'rhythm') {
     const want = PN_BEATS[c.item], vals = [...new Set(PN_DECKS.rhythm.pool.slice(0, Math.max(pnLevel('rhythm') + 2, 6)).map(x => PN_BEATS[x]))].filter(v => v !== want);
     return pnShuffle([want, ...pnShuffle(vals).slice(0, n - 1)]);
+  }
+  if (c.type === 'spot') {               // other notes on the same clef, every one a different key
+    const P = PN_DECKS[c.clef].pool, { l, acc, o } = pnParse(c.key);
+    let cand = pnShuffle([...new Set([...pnUnlocked(c.clef).map(id => id.split('|')[1]), ...P.slice(0, 13)])].filter(k => k !== c.key));
+    if (acc) { const plain = l + '/' + o; cand = [plain, ...cand.filter(k => k !== plain)]; }   // F♯ vs F: noticing the ♯ is the skill
+    const out = [c.key], used = new Set([pnPc(c.key)]);
+    for (const k of cand) { if (out.length >= n) break; if (!used.has(pnPc(k))) { used.add(pnPc(k)); out.push(k); } }
+    return pnShuffle(out);
   }
   if (c.type === 'note') {
     const ans = pnLetter(c.key), apc = pnPc(c.key), { l, acc } = pnParse(c.key);
@@ -4007,7 +4021,7 @@ function pnPlayCard(c) {
   if (c.type === 'interval') return c.keys.forEach((k, i) => pnTone(pnMidi(k), i * 0.5, 0.8));
   if (c.type === 'melody') return c.keys.forEach((k, i) => pnTone(pnMidi(k), i * 0.45, 0.7));
   if (c.type === 'find') pnTone(60 + pnCardPc(c));
-  else if (c.type === 'note') pnTone(pnMidi(c.key));
+  else if (c.type === 'note' || c.type === 'spot') pnTone(pnMidi(c.key));
   else if (c.type === 'chord') pnChordKeys(c.item).forEach(k => pnTone(pnMidi(k), 0, 1.8));
   else if (c.type === 'scale') pnScaleKeys(c.item).forEach((k, i) => pnTone(pnMidi(k), i * 0.28, 0.6));
   else pnChordKeys(c.item).forEach(k => pnTone(pnMidi(k), 0, 1.6));   // key signature: play its home chord
@@ -4040,13 +4054,13 @@ function pnDrawStaff(el, c, small) {
   const w = Math.max(220, Math.min(el.clientWidth || 320, 460)), h = small ? 124 : 156;
   const r = new VF.Renderer(el, VF.Renderer.Backends.SVG); r.resize(w, h);
   const ctx = r.getContext(); ctx.setFillStyle('#1c2b3a'); ctx.setStrokeStyle('#1c2b3a');
-  const clef = c.type === 'note' || c.type === 'melody' || c.type === 'interval' ? c.clef : 'treble';
+  const clef = c.type === 'note' || c.type === 'spot' || c.type === 'melody' || c.type === 'interval' ? c.clef : 'treble';
   const st = new VF.Stave(4, small ? 12 : 22, w - 8);
   st.addClef(clef); if (c.type === 'keysig') st.addKeySignature(c.item); if (c.type === 'rhythm') st.addTimeSignature('4/4');
   st.setContext(ctx).draw();
   const note = (keys, dur) => { const n = new VF.StaveNote({ clef, keys, duration: dur }); keys.forEach((k, i) => { const a = pnParse(k).acc; if (a) n.addModifier(new VF.Accidental(a), i); }); return n; };
   let notes = [];
-  if (c.type === 'note') notes = [note([c.key], 'w')];
+  if (c.type === 'note' || c.type === 'spot') notes = [note([c.key], 'w')];
   else if (c.type === 'chord') notes = [note(pnChordKeys(c.item), 'w')];
   else if (c.type === 'scale') notes = pnScaleKeys(c.item).map(k => note([k], 'q'));
   else if (c.type === 'interval') notes = c.keys.map(k => note([k], 'h'));
@@ -4100,6 +4114,7 @@ function pnTestAdvance() {
 function pnSaid(c, given) {             // what she answered, as words
   if (c.type === 'rhythm') { const v = typeof given === 'number' ? given : pnBeatParse(given); return isNaN(v) ? pnEsc(given) : pnBeatText(v); }
   if (c.type === 'interval') return PN_INAME[given] || pnEsc(given);
+  if (c.type === 'spot') return typeof given === 'string' && given.includes('/') ? pnLetter(given) : pnEsc(given);
   if (typeof given === 'number') return PN_PC_NAME[given];
   if (Array.isArray(given)) return given.length ? given.map(pc => PN_PC_NAME[pc]).join(' ') : 'nothing';
   if (c.type === 'note') { const n = pnNorm(given); return /^[a-g][#b]?$/.test(n) ? pnNice(n[0].toUpperCase() + n.slice(1)) : pnEsc(given); }
@@ -4122,10 +4137,11 @@ function pnNext() {
 }
 const pnNorm = t => String(t).toLowerCase().replace(/♭/g, 'b').replace(/♯/g, '#').replace(/\s*flat/g, 'b').replace(/\s*sharp/g, '#')
   .replace(/major|maj/g, '').replace(/minor|min/g, 'm').replace(/[^a-g#m]/g, '');
-function pnCardPc(c) { return c.type === 'note' ? pnPc(c.key) : pnRootPc(pnRootOf(c.item)); }
+function pnCardPc(c) { return c.type === 'note' || c.type === 'spot' ? pnPc(c.key) : pnRootPc(pnRootOf(c.item)); }
 function pnCheck(c, given) {
   if (c.type === 'rhythm') return (typeof given === 'number' ? given : pnBeatParse(given)) === PN_BEATS[c.item];
   if (c.type === 'interval') { const g = String(given).toLowerCase().replace(/[^a-z]/g, ''); return g === c.item || (c.item === 'same' && ['same', 'samenote', 'repeat'].includes(g)); }
+  if (c.type === 'spot') return typeof given === 'string' && given.includes('/') && pnPc(given) === pnPc(c.key);
   if (c.type === 'melody') return Array.isArray(given) && given.length === c.keys.length && c.keys.every((k, i) => given[i] === pnPc(k));
   if (Array.isArray(given)) { const want = [...new Set(pnShowPcs(c))]; return given.length === want.length && want.every(pc => given.includes(pc)); }
   if (typeof given === 'number') return given === pnCardPc(c);                // tapped a key
@@ -4177,7 +4193,7 @@ function pnAnswer(given) {
 function pnStartTest(deck, lv = 'medium') {
   clearTimeout(pnAutoNext);
   if (deck === 'melody') { const ids = new Set(); while (ids.size < 8) ids.add(pnMelodyId()); pn.lastFb = null; pn.sel = []; pn.test = { deck, lv, now: !!piano.prefs.testNow, qs: [...ids], i: 0, answers: [], start: Date.now() }; pn.view = 'test'; pn.card = pnCard(pn.test.qs[0]); pn.choices = null; return renderPiano(); }
-  const pool = deck === 'both' ? [...pnTestPool('treble'), ...pnTestPool('bass')] : pnTestPool(deck);
+  const pool = deck === 'both' ? [...pnTestPool('treble'), ...pnTestPool('bass')] : deck === 'spot' ? [...pnTestPool('treble'), ...pnTestPool('bass')].map(id => 'spot|' + id) : pnTestPool(deck);
   let qs = [];
   while (qs.length < PN_TEST_LEN) { let b = pnShuffle(pool); if (qs.length && b[0] === qs[qs.length - 1] && b.length > 1) b.push(b.shift()); qs = qs.concat(b); }
   pn.lastFb = null; pn.sel = [];
@@ -4265,20 +4281,20 @@ function pnSay(c) {             // Find the key: say the letter out loud ("F sha
 }
 function pnToggleSound() { piano.prefs.sound = piano.prefs.sound === false; savePiano(); renderPiano(); }
 function pnUnlockAll() {
-  const decks = pn.deck === 'both' ? ['treble', 'bass'] : pn.deck === 'melody' ? ['treble', 'bass'] : [pn.deck];
+  const decks = ['both', 'melody', 'spot'].includes(pn.deck) ? ['treble', 'bass'] : [pn.deck];
   decks.forEach(d => { piano.level[d] = PN_DECKS[d].pool.length; });
   savePiano(); pnNext();
 }
 function pnLockedLeft() {
   if (!PN_DECKS[pn.deck]) return 0;
-  const decks = pn.deck === 'both' || pn.deck === 'melody' ? ['treble', 'bass'] : PN_DECKS[pn.deck].pool ? [pn.deck] : [];
+  const decks = ['both', 'melody', 'spot'].includes(pn.deck) ? ['treble', 'bass'] : PN_DECKS[pn.deck].pool ? [pn.deck] : [];
   return decks.reduce((n, d) => n + PN_DECKS[d].pool.length - pnLevel(d), 0);
 }
 const PN_GUIDE = {
   treble: [['Lines', ['e/4', 'g/4', 'b/4', 'd/5', 'f/5'], 'Every Good Boy Does Fine'], ['Spaces', ['f/4', 'a/4', 'c/5', 'e/5'], 'F A C E']],
   bass: [['Lines', ['g/2', 'b/2', 'd/3', 'f/3', 'a/3'], 'Good Boys Do Fine Always'], ['Spaces', ['a/2', 'c/3', 'e/3', 'g/3'], 'All Cows Eat Grass']],
 };
-function pnGuideClef() { const c = pn.card; return c && (c.type === 'note' || c.type === 'melody') ? c.clef : null; }
+function pnGuideClef() { const c = pn.card; return c && (c.type === 'note' || c.type === 'spot' || c.type === 'melody') ? c.clef : null; }
 function pnToggleGuide() { pn.guide = !pn.guide; renderPiano(); }
 function pnGuideHTML() {
   const clef = pnGuideClef(); if (!clef || !pn.guide) return '';
@@ -4313,7 +4329,7 @@ function pnKeyboard(hl, off) {
 function pnQuestionHTML() {
   const c = pn.card; if (!c) return '';
   const isTest = pn.view === 'test', t = pn.test;
-  const ask = c.type === 'rhythm' ? 'How many beats does this get? (4/4 time)' : c.type === 'interval' ? 'From the first note to the second: step, skip, or leap?' : c.type === 'melody' ? `Play these ${c.keys.length} notes, left to right` : pnMulti() ? (c.type === 'scale' ? 'Tap every note of this scale, then Check' : 'Tap the notes of this chord, then Check') : c.type === 'find' ? 'Tap this key' : c.type === 'note' ? (isTest && pn.test.lv !== 'keys' ? 'Which note is this?' : 'Tap the key for this note') : c.type === 'keysig' ? 'Which major key has this key signature?' : c.type === 'scale' ? 'Which major scale is this?' : 'Name this chord';
+  const ask = c.type === 'rhythm' ? 'How many beats does this get? (4/4 time)' : c.type === 'interval' ? 'From the first note to the second: step, skip, or leap?' : c.type === 'melody' ? `Play these ${c.keys.length} notes, left to right` : pnMulti() ? (c.type === 'scale' ? 'Tap every note of this scale, then Check' : 'Tap the notes of this chord, then Check') : c.type === 'find' ? 'Tap this key' : c.type === 'spot' ? `Which one is ${pnLetter(c.key)}?` : c.type === 'note' ? (isTest && pn.test.lv !== 'keys' ? 'Which note is this?' : 'Tap the key for this note') : c.type === 'keysig' ? 'Which major key has this key signature?' : c.type === 'scale' ? 'Which major scale is this?' : 'Name this chord';
   let h = '<div class="pn-card">';
   if (isTest) h += `<div class="pn-meta"><span>${PN_TEST_LEVELS[t.lv].name} test · ${PN_DECKS[t.deck].short}</span><span>Question ${t.i + 1} of ${t.qs.length}</span></div><div class="pn-prog"><i style="width:${100 * t.i / t.qs.length}%"></i></div>`;
   else {
@@ -4321,14 +4337,14 @@ function pnQuestionHTML() {
     h += `<div class="pn-meta"><span>${pn.reviewIds ? `Practicing your misses · ${pn.reviewIds.length} to go` : (d.t ? `Today: ${d.r} of ${d.t} right` : 'Today: let\'s warm up')}</span><span>${pn.streak > 2 ? `${pn.streak} in a row ✨` : ds > 1 ? `🔥 ${ds}-day streak` : ''}</span></div>`;
   }
   if (isTest && pn.lastFb) h += pn.lastFb.ok ? `<div class="pn-fb ok" style="margin:0 0 8px">✓ Last one: ${pn.lastFb.ans}</div>` : `<div class="pn-fb bad" style="margin:0 0 8px">✗ Last one was ${pn.lastFb.ans}. You said ${pn.lastFb.said}.</div>`;
-  h += c.type === 'find' ? `<div class="pn-staff pn-letter" onclick="pnSay(pn.card)">${pnNice(c.item)}</div>` : '<div class="pn-staff" id="pn-stage"></div>';
+  h += c.type === 'find' ? `<div class="pn-staff pn-letter" onclick="pnSay(pn.card)">${pnNice(c.item)}</div>` : c.type === 'spot' ? `<div class="pn-staff pn-letter">${pnLetter(c.key)}</div>` : '<div class="pn-staff" id="pn-stage"></div>';
   h += `<div class="pn-prompt">${ask}</div>`;
   const hl = {};
   if (pn.answered) {
     if (!['melody', 'rhythm', 'interval'].includes(c.type)) pnShowPcs(c).forEach(pc => { hl[pc] = c.type === 'note' || c.type === 'find' ? 'ok' : 'show'; });
     if (!pn.ok && typeof pn.given === 'number') hl[pn.given] = 'bad';
     const ans = pnAnswerText(c);
-    if (pn.ok) h += `<div class="pn-fb ok">✓ ${ans}${pn.unlocked ? ` <br>🎉 New one unlocked: ${pn.unlocked}` : ''}${c.type === 'note' || c.type === 'find' || c.type === 'melody' ? '' : `<div class="why">${pnWhy(c)}</div>`}</div>`;
+    if (pn.ok) h += `<div class="pn-fb ok">✓ ${ans}${pn.unlocked ? ` <br>🎉 New one unlocked: ${pn.unlocked}` : ''}${c.type === 'note' || c.type === 'spot' || c.type === 'find' || c.type === 'melody' ? '' : `<div class="why">${pnWhy(c)}</div>`}</div>`;
     else h += `<div class="pn-fb bad">Not quite: you said ${pnSaid(c, pn.given)}. The answer is ${ans}.<div class="why">${pnWhy(c)}</div></div>`;
   }
   if (pnMulti()) {
@@ -4343,16 +4359,16 @@ function pnQuestionHTML() {
   else if ((c.type === 'note' || c.type === 'find' || c.type === 'melody') && !isTest) h += pnKeyboard(hl, pn.answered);
   else {
     h += '<div class="pn-choices">' + pn.choices.map((x, i) => {
-      const want = c.type === 'note' ? pnLetter(c.key) : c.type === 'rhythm' ? PN_BEATS[c.item] : c.item;
+      const want = c.type === 'note' ? pnLetter(c.key) : c.type === 'spot' ? c.key : c.type === 'rhythm' ? PN_BEATS[c.item] : c.item;
       const cls = pn.answered ? (x === want ? 'ok' : x === pn.given ? 'bad' : '') : '';
-      return `<button class="pn-choice ${cls}" onclick="pnPickChoice(${i})"${pn.answered ? ' disabled' : ''}>${c.type === 'note' ? x : c.type === 'rhythm' ? pnBeatText(x) : pnChoiceText(c.deck, x)}</button>`;
+      return `<button class="pn-choice ${c.type === 'spot' ? 'pn-spot ' : ''}${cls}" onclick="pnPickChoice(${i})"${pn.answered ? ' disabled' : ''}>${c.type === 'spot' ? `<div class="pn-staff pn-mini" data-card="${c.clef}|${x}"></div>` : c.type === 'note' ? x : c.type === 'rhythm' ? pnBeatText(x) : pnChoiceText(c.deck, x)}</button>`;
     }).join('') + '</div>';
     if (pn.answered && !['rhythm', 'interval'].includes(c.type)) h += pnKeyboard(hl, true);
   }
   if (pn.answered && (!pn.ok || pn.unlocked)) h += `<div class="pn-row"><button class="btn primary" onclick="pnNext()">Next →</button>${piano.prefs.sound === false ? '' : '<button class="btn" onclick="pnPlayCard(pn.card)">🔊 Hear it</button>'}</div>`;
   if (pn.view === 'practice' && pn.reviewIds && !pn.reviewIds.length) h += `<div class="pn-fb ok">All caught up on your misses! 🎉</div><div class="pn-row"><button class="btn primary" onclick="pnSetDeck(pn.deck === 'misses' ? 'treble' : pn.deck)">Back to regular practice</button></div>`;
   if (!isTest && pnGuideClef()) h += pnGuideHTML();
-  h += `<div class="pn-small">${!isTest && pnGuideClef() ? `<button onclick="pnToggleGuide()">📘 Note guide: ${pn.guide ? 'hide' : 'show'}</button>` : ''}${(c.type === 'note' || c.type === 'melody') && (!isTest || pn.test.lv === 'keys') ? `<button onclick="pnToggleLabels()">Letters on keys: ${piano.prefs.labels ? 'on' : 'off'}</button>` : ''}${!isTest && !pn.reviewIds && pnLockedLeft() ? `<button onclick="pnUnlockAll()">Unlock all${pn.deck === 'both' || pn.deck === 'melody' || PN_DECKS[pn.deck].kind === 'note' ? ' notes' : ''} (${pnLockedLeft()} more)</button>` : ''}<button onclick="pnToggleSound()">Sound: ${piano.prefs.sound === false ? 'off' : 'on'}</button>${piano.prefs.sound === false || !/iPhone|iPad|iPod/.test(navigator.userAgent) ? '' : '<span>(silent switch off)</span>'}${isTest ? `<button onclick="pnSetView('practice')">Stop test</button>` : ''}</div>`;
+  h += `<div class="pn-small">${!isTest && pnGuideClef() ? `<button onclick="pnToggleGuide()">📘 Note guide: ${pn.guide ? 'hide' : 'show'}</button>` : ''}${(c.type === 'note' || c.type === 'melody') && (!isTest || pn.test.lv === 'keys') ? `<button onclick="pnToggleLabels()">Letters on keys: ${piano.prefs.labels ? 'on' : 'off'}</button>` : ''}${!isTest && !pn.reviewIds && pnLockedLeft() ? `<button onclick="pnUnlockAll()">Unlock all${['both', 'melody', 'spot'].includes(pn.deck) || PN_DECKS[pn.deck].kind === 'note' ? ' notes' : ''} (${pnLockedLeft()} more)</button>` : ''}<button onclick="pnToggleSound()">Sound: ${piano.prefs.sound === false ? 'off' : 'on'}</button>${piano.prefs.sound === false || !/iPhone|iPad|iPod/.test(navigator.userAgent) ? '' : '<span>(silent switch off)</span>'}${isTest ? `<button onclick="pnSetView('practice')">Stop test</button>` : ''}</div>`;
   return h + '</div>';
 }
 function pnTestPickerHTML() {
@@ -4365,7 +4381,7 @@ function pnTestPickerHTML() {
   PN_ORDER.forEach(d => {
     const D = PN_DECKS[d];
     h += `<div class="pn-deck" style="cursor:default;flex-wrap:wrap"><span class="em">${D.em}</span><span class="grow"><h4>${D.name}</h4></span><span class="pn-lvls">` +
-      Object.keys(PN_TEST_LEVELS).filter(k => D.kind === 'find' || D.kind === 'melody' ? k === 'keys' : (!PN_TEST_LEVELS[k].notesOnly || D.kind === 'note' || d === 'scale' || d === 'chord')).map(k => {
+      Object.keys(PN_TEST_LEVELS).filter(k => D.kind === 'spot' ? k === 'easy' || k === 'medium' : D.kind === 'find' || D.kind === 'melody' ? k === 'keys' : (!PN_TEST_LEVELS[k].notesOnly || D.kind === 'note' || d === 'scale' || d === 'chord')).map(k => {
         const last = piano.tests.find(x => x.deck === d && (x.lv || 'medium') === k);
         return `<button class="pn-lvl" style="border-color:${PN_LEVEL_COLOR[k]}" onclick="pnStartTest('${d}','${k}')"><b style="color:${PN_LEVEL_COLOR[k]}">${PN_TEST_LEVELS[k].name}</b><small>${last ? last.grade + ' · ' + last.pct + '%' : '–'}</small></button>`;
       }).join('') + '</span></div>';
@@ -4392,7 +4408,7 @@ function pnProgressHTML() {
   let h = '';
   const ds = pnDayStreak();
   if (ds) h += `<div class="pn-card pn-center">🔥 <b>${ds}-day streak</b> <span class="hint">· practice a little every day</span></div>`;
-  PN_ORDER.filter(d => d !== 'both' && d !== 'melody').forEach(d => {
+  PN_ORDER.filter(d => !['both', 'melody', 'spot'].includes(d)).forEach(d => {
     const D = PN_DECKS[d], open = pnUnlocked(d), mastered = open.filter(id => (piano.cards[id] || {}).b >= 3).length;
     const best = piano.tests.filter(x => x.deck === d).reduce((m, x) => Math.max(m, x.pct), -1);
     h += `<div class="pn-card"><div class="pn-meta" style="margin:0"><b style="color:var(--text);font-size:14px">${D.em} ${D.name}</b><span>${open.length} of ${D.pool.length} open</span></div>
