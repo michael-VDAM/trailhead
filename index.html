@@ -3916,8 +3916,12 @@ function pnMaybeUnlock(deck) {
   const item = D.pool[lv];
   return D.kind === 'note' ? `${pnLetter(item)} on the ${deck} clef` : deck === 'rhythm' ? PN_RNAME[item] : deck === 'interval' ? PN_INAME[item] : pnChoiceText(deck, item);
 }
+// What a card looks like to her: a note's letter (middle C and high C are both "C"), otherwise the card itself.
+const pnFace = id => { const k = String(id).split('|').pop(); return k.includes('/') ? k.split('/')[0] : id; };
+// Random, weighted toward cards she misses. Never the same card twice in a row, and rarely the same letter twice.
 function pnPick(ids, avoid) {
-  const w = ids.map(id => Math.pow(2, 4 - Math.min(4, (piano.cards[id] || {}).b || 0)) * (id === avoid && ids.length > 1 ? 0.02 : 1));
+  const others = ids.some(id => id !== avoid), af = avoid && pnFace(avoid);
+  const w = ids.map(id => Math.pow(2, 4 - Math.min(4, (piano.cards[id] || {}).b || 0)) * (id === avoid && others ? 0 : af && pnFace(id) === af ? 0.15 : 1));
   let t = w.reduce((a, b) => a + b, 0) * Math.random();
   for (let i = 0; i < ids.length; i++) { t -= w[i]; if (t <= 0) return ids[i]; }
   return ids[ids.length - 1];
@@ -4196,6 +4200,9 @@ function pnStartTest(deck, lv = 'medium') {
   const pool = deck === 'both' ? [...pnTestPool('treble'), ...pnTestPool('bass')] : deck === 'spot' ? [...pnTestPool('treble'), ...pnTestPool('bass')].map(id => 'spot|' + id) : pnTestPool(deck);
   let qs = [];
   while (qs.length < PN_TEST_LEN) { let b = pnShuffle(pool); if (qs.length && b[0] === qs[qs.length - 1] && b.length > 1) b.push(b.shift()); qs = qs.concat(b); }
+  const clash = k => k > 0 && k < qs.length && pnFace(qs[k]) === pnFace(qs[k - 1]);
+  for (let i = 1; i < qs.length; i++) if (clash(i))                  // no letter twice in a row when it can be helped
+    for (let j = 0; j < qs.length; j++) { if (j === i) continue; [qs[i], qs[j]] = [qs[j], qs[i]]; if (![i, i + 1, j, j + 1].some(clash)) break; [qs[i], qs[j]] = [qs[j], qs[i]]; }
   pn.lastFb = null; pn.sel = [];
   pn.test = { deck, lv, now: !!piano.prefs.testNow, qs: qs.slice(0, PN_TEST_LEN), i: 0, answers: [], start: Date.now() };
   pn.view = 'test'; pn.card = pnCard(pn.test.qs[0]); pn.choices = pnTestChoices(pn.card);
