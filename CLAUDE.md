@@ -92,6 +92,9 @@ Sight-reading flashcards. Three tabs: **Practice** (spaced repetition), **Test**
 - **Full range:** treble and bass pools go to 3 ledger lines each way (23 notes each, ledger extremes last). The staff is 156 px tall so they fit. "Unlock all" in practice opens a whole deck in one tap.
 - **Sharps and flats on the staff:** 6 per clef (F♯ B♭ C♯ E♭ G♯ A♭) sit at position 13 of the treble/bass pools, right after the on-staff naturals. `pnMigrate` (pv 2) bumps saved levels past 13 by 6 so nobody loses notes; any future insertion needs the same kind of migration. Note choices: never two names for one key, and an accidental question always offers its plain letter. Typed answers need the sign ("F sharp", "F#"); enharmonics (G♭ for F♯) are marked wrong on purpose, because reading the written name is the skill. One-letter auto-submit is off for accidental notes.
 - **Note guide** (practice only): lines and spaces of the current clef with letters and the memory phrase (`PN_GUIDE`). Right answers show just "✓ C"; the explanation is only on misses.
+- **Misses chip** (practice): every card whose last answer was wrong (`b === 0 && s > 0`, `pnMissIds`), across decks; a pseudo-deck `misses` using the existing `reviewIds` flow. Only shown when there's something to review.
+- **Speed round** (Test tab): 60 s, keyboard, Treble/Bass/Both/Find key, no pauses; best per deck in `piano.speed`; badge "Speed demon" at 30. Views `speed`/`speedDone`.
+- **Simplicity wins** (Michael, repeatedly): reuse existing flows, one line over a card, hide what isn't needed.
 - Notation: **VexFlow 4.2.5** lazy-loaded from unpkg on first open (`pnLoadVF`), staff always on white "paper" in both themes. Sound: Web Audio synth (`pnTone`), no files; iPhones play nothing while the silent switch is on.
 - Collection `piano` is personal (`owner: 'me'`, kind object). Spellings come from `pnSpell` (letter + pitch class), so scales and chords get correct sharps/flats.
 
