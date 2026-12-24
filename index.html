@@ -3848,6 +3848,7 @@ const PN_GRADE_LINE = { A: 'Outstanding. You really know these.', B: 'Great work
 // ── sound (Web Audio: a soft, piano-ish tone; no files to download) ──
 let pnAudio = null;
 function pnTone(midi, at = 0, len = 1.4) {
+  if (piano.prefs.sound === false) return;
   try {
     pnAudio ||= new (window.AudioContext || window.webkitAudioContext)();
     if (pnAudio.state === 'suspended') pnAudio.resume();
@@ -3977,6 +3978,7 @@ function pnPracticeMisses() {
   const t = pn.test; const ids = [...new Set(t.answers.filter(a => !a.ok).map(a => a.id))];
   pn.reviewIds = ids; pn.deck = t.deck; pn.view = 'practice'; pn.test = null; pnNext();
 }
+function pnToggleSound() { piano.prefs.sound = piano.prefs.sound === false; savePiano(); renderPiano(); }
 function pnToggleLabels() { piano.prefs.labels = !piano.prefs.labels; savePiano(); renderPiano(); }
 function pnDismissWelcome() { piano.welcomed = true; savePiano(); renderPiano(); }
 
@@ -4021,9 +4023,9 @@ function pnQuestionHTML() {
     }).join('') + '</div>';
     if (pn.answered) h += pnKeyboard(hl, true);
   }
-  if (pn.answered && (!pn.ok || pn.unlocked)) h += `<div class="pn-row"><button class="btn primary" onclick="pnNext()">Next →</button><button class="btn" onclick="pnPlayCard(pn.card)">🔊 Hear it</button></div>`;
+  if (pn.answered && (!pn.ok || pn.unlocked)) h += `<div class="pn-row"><button class="btn primary" onclick="pnNext()">Next →</button>${piano.prefs.sound === false ? '' : '<button class="btn" onclick="pnPlayCard(pn.card)">🔊 Hear it</button>'}</div>`;
   if (pn.view === 'practice' && pn.reviewIds && !pn.reviewIds.length) h += `<div class="pn-fb ok">All caught up on your misses! 🎉</div><div class="pn-row"><button class="btn primary" onclick="pnSetDeck(pn.deck)">Back to regular practice</button></div>`;
-  h += `<div class="pn-small">${c.type === 'note' && (!isTest || pn.test.lv === 'keys') ? `<button onclick="pnToggleLabels()">Letters on keys: ${piano.prefs.labels ? 'on' : 'off'}</button>` : ''}${isTest ? `<button onclick="pnSetView('practice')">Stop test</button>` : ''}</div>`;
+  h += `<div class="pn-small">${c.type === 'note' && (!isTest || pn.test.lv === 'keys') ? `<button onclick="pnToggleLabels()">Letters on keys: ${piano.prefs.labels ? 'on' : 'off'}</button>` : ''}<button onclick="pnToggleSound()">Sound: ${piano.prefs.sound === false ? 'off' : 'on'}</button>${isTest ? `<button onclick="pnSetView('practice')">Stop test</button>` : ''}</div>`;
   return h + '</div>';
 }
 function pnTestPickerHTML() {
