@@ -78,6 +78,7 @@ Each store is its **own list**, not a re-ordering of one shared list — a Kroge
 **They cannot be looked up.** Kroger publishes departments per store but aisle numbers sit behind a signed-in session with a store selected — the public product page has none, and we don't log into Michael's account. They ARE stable per store, so `aisles` (`{ kroger: { Produce: '1' } }`, shared collection) holds whatever he types: tap a section header to set it. Don't ever fill these in by guessing.
 
 ## Piano module (added 2026-12-24)
+- **Deck order = PN_ORDER, beginner → advanced** (chips, Test list, Progress all follow it): Find key → Treble → Bass → Beats → Steps → Both → Melody → Scales → Key sigs → Chords. New users open on Find key.
 Sight-reading flashcards. Three tabs: **Practice** (spaced repetition), **Test** (15 questions, graded A-F, then a review of every miss and a "practice the ones I missed" round), **Progress** (mastery per deck, day streak, test history).
 - **Decks** (`PN_DECKS`): treble notes, bass notes, both clefs (reuses the treble + bass cards), key signatures, major scales, chords. Pools are in TEACHING order, landmarks first (Middle C, treble G, bass F); `start` items are open on day one and the next one unlocks once every open card is in box ≥2 (`pnMaybeUnlock`). Don't reorder a pool casually: it changes what a learner has unlocked.
 - **Card ids** are `deck|item` (`treble|c/4`, `keysig|D`, `scale|G`, `chord|Am`). Leitner boxes 0-4 in `piano.cards[id]`; a miss drops to 0 and `pnPick` weights by 2^(4-box).

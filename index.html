@@ -3728,7 +3728,9 @@ const PN_DECKS = {
   chord: { name: 'Chords', short: 'Chords', em: '🎵', kind: 'choice', start: 6,
     pool: ['C', 'F', 'G', 'Am', 'Dm', 'Em', 'D', 'A', 'E', 'Cm', 'Gm', 'Fm', 'Bb', 'Eb'] },
 };
-const PN_ORDER = ['treble', 'bass', 'both', 'melody', 'interval', 'rhythm', 'find', 'keysig', 'scale', 'chord'];
+// Beginner → advanced, left to right: learn the keyboard, read each clef, count beats, read shapes,
+// put both clefs together, read tunes, then scales → key signatures (built from scales) → chords.
+const PN_ORDER = ['find', 'treble', 'bass', 'rhythm', 'interval', 'both', 'melody', 'scale', 'keysig', 'chord'];
 const PN_LANDMARK = {
   'treble|c/4': 'Middle C, on its own little line below the staff.',
   'treble|g/4': 'Treble G: the treble clef curls around this line.',
@@ -3792,7 +3794,7 @@ function savePiano() {
 }
 
 // UI state (not saved): which tab, which deck, the card on screen, a running test.
-const pn = { view: 'practice', deck: 'treble', card: null, choices: null, answered: false, given: null, ok: false,
+const pn = { view: 'practice', deck: PN_ORDER[0], card: null, choices: null, answered: false, given: null, ok: false,
   test: null, reviewIds: null, unlocked: null, streak: 0 };
 let pnAutoNext = null;
 
@@ -4104,7 +4106,7 @@ function pnSaid(c, given) {             // what she answered, as words
   return c.type !== 'note' && PN_DECKS[c.deck].pool.includes(given) ? pnChoiceText(c.deck, given) : pnEsc(given);
 }
 function pnFreshCard() {
-  if (pn.deck === 'misses' && !(pn.reviewIds && pn.reviewIds.length)) pn.deck = 'treble';
+  if (pn.deck === 'misses' && !(pn.reviewIds && pn.reviewIds.length)) pn.deck = PN_ORDER[0];
   if (pn.deck === 'melody' && !(pn.reviewIds && pn.reviewIds.length)) return pnCard(pnMelodyId());
   const ids = pn.reviewIds && pn.reviewIds.length ? pn.reviewIds : pnUnlocked(pn.deck);
   return pnCard(pnPick(ids, pn.card && pn.card.id));
@@ -4193,7 +4195,7 @@ function pnResumeTest() {
   pn.test = t; pn.view = 'test'; pn.card = pnCard(t.qs[t.i]); pn.choices = pnTestChoices(pn.card); pn.answered = false; pn.sel = [];
   return true;
 }
-const PN_SPEED_DECKS = ['treble', 'bass', 'both', 'find'], PN_SPEED_SECS = 60;
+const PN_SPEED_DECKS = ['find', 'treble', 'bass', 'both'], PN_SPEED_SECS = 60;
 let pnSpeedTimer = null;
 function pnStartSpeed(deck) {
   clearInterval(pnSpeedTimer); clearTimeout(pnAutoNext);
@@ -4390,7 +4392,7 @@ function pnProgressHTML() {
   let h = '';
   const ds = pnDayStreak();
   if (ds) h += `<div class="pn-card pn-center">🔥 <b>${ds}-day streak</b> <span class="hint">· practice a little every day</span></div>`;
-  ['treble', 'bass', 'interval', 'rhythm', 'find', 'keysig', 'scale', 'chord'].forEach(d => {
+  PN_ORDER.filter(d => d !== 'both' && d !== 'melody').forEach(d => {
     const D = PN_DECKS[d], open = pnUnlocked(d), mastered = open.filter(id => (piano.cards[id] || {}).b >= 3).length;
     const best = piano.tests.filter(x => x.deck === d).reduce((m, x) => Math.max(m, x.pct), -1);
     h += `<div class="pn-card"><div class="pn-meta" style="margin:0"><b style="color:var(--text);font-size:14px">${D.em} ${D.name}</b><span>${open.length} of ${D.pool.length} open</span></div>
