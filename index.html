@@ -436,6 +436,9 @@
     .pn-gh { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin: 6px 2px 4px; }
     .pn-gh span { color: var(--muted); font-style: italic; }
     .pn-gstaff { min-height: 100px; }
+    .pn-flash-ok { color: var(--success); }
+    .pn-flash-bad { color: var(--danger); }
+    .pn-miss-chip { border-color: var(--danger); color: var(--danger); }
     .pn-letter { font-size: 64px; font-weight: 800; color: #1c2b3a; cursor: pointer; }
     .pn-miss .pn-letter { font-size: 34px; }
     .pn-type { display: flex; gap: 8px; }
@@ -3909,6 +3912,7 @@ const PN_BADGES = [
   { id: 'streak3', em: '🔥', name: '3-day streak', how: 'Practice 3 days in a row', test: () => pnDayStreak() >= 3 },
   { id: 'streak7', em: '🔥', name: '7-day streak', how: 'Practice 7 days in a row', test: () => pnDayStreak() >= 7 },
   { id: 'streak30', em: '🏔️', name: '30-day streak', how: 'Practice 30 days in a row', test: () => pnDayStreak() >= 30 },
+  { id: 'speed30', em: '🏎️', name: 'Speed demon', how: 'Get 30 right in one speed round', test: () => Object.values(piano.speed || {}).some(n => n >= 30) },
   { id: 'roll20', em: '⚡', name: 'On a roll', how: 'Get 20 right in a row in practice', test: () => (piano.best || 0) >= 20 },
   { id: 'right100', em: '💪', name: '100 club', how: 'Get 100 answers right', test: () => pnTotals().r >= 100 },
   { id: 'right500', em: '🏆', name: '500 club', how: 'Get 500 answers right', test: () => pnTotals().r >= 500 },
@@ -4016,14 +4020,19 @@ function openPiano() { renderPiano(); }
 let pnResizeT = null;
 window.addEventListener('resize', () => { clearTimeout(pnResizeT); pnResizeT = setTimeout(() => { if (document.getElementById('pane-piano')?.classList.contains('active') && !document.activeElement?.matches?.('#pn-type')) renderPiano(); }, 250); });
 function pnSetView(v) {
-  clearTimeout(pnAutoNext);
+  clearTimeout(pnAutoNext); clearInterval(pnSpeedTimer);
   if (pn.view === 'test' && pn.test && v !== 'test' && !confirm('Stop this test? It won\'t be graded.')) return;
   if (pn.view === 'test' || pn.view === 'results') { pn.test = null; pn.card = null; try { localStorage.removeItem(PN_TEST_KEY); } catch {} }
   if (v === 'test') pn.test = null;
   pn.view = v; pn.answered = false;
   renderPiano();
 }
-function pnSetDeck(d) { clearTimeout(pnAutoNext); pn.deck = d; pn.reviewIds = null; pn.unlocked = null; pnNext(); }
+const pnMissIds = () => Object.keys(piano.cards).filter(id => { const c = piano.cards[id]; return c.s > 0 && c.b === 0 && PN_DECKS[id.split('|')[0]]; });
+function pnSetDeck(d) {
+  clearTimeout(pnAutoNext); pn.unlocked = null;
+  if (d === 'misses') { const ids = pnMissIds(); if (!ids.length) return renderPiano(); pn.reviewIds = ids; pn.deck = 'misses'; return pnNext(); }
+  pn.deck = d; pn.reviewIds = null; pnNext();
+}
 function pnTestAdvance() {
   clearTimeout(pnAutoNext);
   const t = pn.test; t.i++; pn.answered = false; pn.given = null; pn.sel = [];
@@ -4038,6 +4047,7 @@ function pnSaid(c, given) {             // what she answered, as words
   return c.type !== 'note' && PN_DECKS[c.deck].pool.includes(given) ? pnChoiceText(c.deck, given) : pnEsc(given);
 }
 function pnFreshCard() {
+  if (pn.deck === 'misses' && !(pn.reviewIds && pn.reviewIds.length)) pn.deck = 'treble';
   if (pn.deck === 'melody' && !(pn.reviewIds && pn.reviewIds.length)) return pnCard(pnMelodyId());
   const ids = pn.reviewIds && pn.reviewIds.length ? pn.reviewIds : pnUnlocked(pn.deck);
   return pnCard(pnPick(ids, pn.card && pn.card.id));
@@ -4065,6 +4075,7 @@ function pnTestChoices(c) { const o = PN_TEST_LEVELS[pn.test.lv].opts; return o 
 function pnTyped() { const el = document.getElementById('pn-type'); const v = el && el.value.trim(); if (v) pnAnswer(v); }
 const pnMulti = () => pn.view === 'test' && pn.test && pn.test.lv === 'keys' && pn.card && (pn.card.type === 'scale' || pn.card.type === 'chord');
 function pnTap(pc) {
+  if (pn.view === 'speed') return pnSpeedTap(pc);
   if (pn.card && pn.card.type === 'melody') {
     if (pn.answered) return;
     pn.sel ||= []; const k = pn.card.keys[pn.sel.length];
@@ -4123,6 +4134,54 @@ function pnResumeTest() {
   pn.test = t; pn.view = 'test'; pn.card = pnCard(t.qs[t.i]); pn.choices = pnTestChoices(pn.card); pn.answered = false; pn.sel = [];
   return true;
 }
+const PN_SPEED_DECKS = ['treble', 'bass', 'both', 'find'], PN_SPEED_SECS = 60;
+let pnSpeedTimer = null;
+function pnStartSpeed(deck) {
+  clearInterval(pnSpeedTimer); clearTimeout(pnAutoNext);
+  pn.speed = { deck, end: Date.now() + PN_SPEED_SECS * 1000, right: 0, wrong: 0 };
+  pn.view = 'speed'; pn.card = pnCard(pnPick(pnUnlocked(deck))); pn.answered = false;
+  renderPiano();
+  pnSpeedTimer = setInterval(pnSpeedTick, 200);
+}
+function pnSpeedTick() {
+  const sp = pn.speed; if (!sp || pn.view !== 'speed') return clearInterval(pnSpeedTimer);
+  const left = Math.max(0, sp.end - Date.now());
+  const bar = document.getElementById('pn-speed-bar'), txt = document.getElementById('pn-speed-left');
+  if (bar) bar.style.width = (100 * left / (PN_SPEED_SECS * 1000)) + '%';
+  if (txt) txt.textContent = Math.ceil(left / 1000) + 's';
+  if (!left) pnEndSpeed();
+}
+function pnSpeedTap(pc) {
+  const sp = pn.speed, c = pn.card, ok = pc === pnCardPc(c);
+  pnTone(60 + pc + (c.type === 'note' ? 12 * (pnParse(c.key).o - 4) : 0), 0, 0.5);
+  pnRecord(c.id, ok); if (ok) sp.right++; else sp.wrong++;
+  sp.flash = ok ? 'ok' : 'bad';
+  pn.card = pnCard(pnPick(pnUnlocked(sp.deck), c.id));
+  renderPiano(); pnSpeedTick();
+}
+function pnEndSpeed() {
+  clearInterval(pnSpeedTimer);
+  const sp = pn.speed; piano.speed ||= {};
+  sp.best = piano.speed[sp.deck] || 0; sp.isBest = sp.right > sp.best;
+  if (sp.isBest) piano.speed[sp.deck] = sp.right;
+  pnCheckBadges(); savePiano();
+  pn.view = 'speedDone'; renderPiano();
+}
+function pnSpeedHTML() {
+  const sp = pn.speed, left = Math.max(0, sp.end - Date.now());
+  return `<div class="pn-card"><div class="pn-meta"><span>⚡ Speed round · ${PN_DECKS[sp.deck].short}</span><span><b style="color:var(--text)">${sp.right}</b> right · <span id="pn-speed-left">${Math.ceil(left / 1000)}s</span></span></div>
+    <div class="pn-prog"><i id="pn-speed-bar" style="width:${100 * left / (PN_SPEED_SECS * 1000)}%;transition:width .2s linear"></i></div>
+    ${pn.card.type === 'find' ? `<div class="pn-staff pn-letter">${pnNice(pn.card.item)}</div>` : '<div class="pn-staff" id="pn-stage"></div>'}
+    <div class="pn-prompt ${sp.flash ? 'pn-flash-' + sp.flash : ''}">${sp.flash === 'ok' ? '✓' : sp.flash === 'bad' ? '✗' : 'Go!'}</div>
+    ${pnKeyboard({}, false)}
+    <div class="pn-small"><button onclick="pnEndSpeed()">Stop</button></div></div>`;
+}
+function pnSpeedDoneHTML() {
+  const sp = pn.speed;
+  return `<div class="pn-card pn-center"><div class="pn-grade" style="background:#e04e0a">${sp.right}<small>right</small></div>
+    <h3>${sp.isBest ? '🎉 New best!' : `Best: ${sp.best}`}</h3><p class="hint" style="margin-top:4px">${PN_DECKS[sp.deck].name} · ${PN_SPEED_SECS} seconds · ${sp.wrong} missed</p>
+    <div class="pn-row"><button class="btn primary" onclick="pnStartSpeed(pn.speed.deck)">Go again</button><button class="btn" onclick="pnSetView('test')">Done</button></div></div>`;
+}
 function pnFinishTest() {
   const t = pn.test, right = t.answers.filter(a => a.ok).length, total = t.answers.length;
   t.pct = Math.round(100 * right / total); t.grade = pnGrade(t.pct); t.secs = Math.round((Date.now() - t.start) / 1000);
@@ -4150,6 +4209,7 @@ function pnUnlockAll() {
   savePiano(); pnNext();
 }
 function pnLockedLeft() {
+  if (!PN_DECKS[pn.deck]) return 0;
   const decks = pn.deck === 'both' || pn.deck === 'melody' ? ['treble', 'bass'] : PN_DECKS[pn.deck].pool ? [pn.deck] : [];
   return decks.reduce((n, d) => n + PN_DECKS[d].pool.length - pnLevel(d), 0);
 }
@@ -4229,16 +4289,18 @@ function pnQuestionHTML() {
     if (pn.answered) h += pnKeyboard(hl, true);
   }
   if (pn.answered && (!pn.ok || pn.unlocked)) h += `<div class="pn-row"><button class="btn primary" onclick="pnNext()">Next →</button>${piano.prefs.sound === false ? '' : '<button class="btn" onclick="pnPlayCard(pn.card)">🔊 Hear it</button>'}</div>`;
-  if (pn.view === 'practice' && pn.reviewIds && !pn.reviewIds.length) h += `<div class="pn-fb ok">All caught up on your misses! 🎉</div><div class="pn-row"><button class="btn primary" onclick="pnSetDeck(pn.deck)">Back to regular practice</button></div>`;
+  if (pn.view === 'practice' && pn.reviewIds && !pn.reviewIds.length) h += `<div class="pn-fb ok">All caught up on your misses! 🎉</div><div class="pn-row"><button class="btn primary" onclick="pnSetDeck(pn.deck === 'misses' ? 'treble' : pn.deck)">Back to regular practice</button></div>`;
   if (!isTest && pnGuideClef()) h += pnGuideHTML();
   h += `<div class="pn-small">${!isTest && pnGuideClef() ? `<button onclick="pnToggleGuide()">📘 Note guide: ${pn.guide ? 'hide' : 'show'}</button>` : ''}${(c.type === 'note' || c.type === 'melody') && (!isTest || pn.test.lv === 'keys') ? `<button onclick="pnToggleLabels()">Letters on keys: ${piano.prefs.labels ? 'on' : 'off'}</button>` : ''}${!isTest && !pn.reviewIds && pnLockedLeft() ? `<button onclick="pnUnlockAll()">Unlock all${pn.deck === 'both' || pn.deck === 'melody' || PN_DECKS[pn.deck].kind === 'note' ? ' notes' : ''} (${pnLockedLeft()} more)</button>` : ''}<button onclick="pnToggleSound()">Sound: ${piano.prefs.sound === false ? 'off' : 'on'}</button>${piano.prefs.sound === false || !/iPhone|iPad|iPod/.test(navigator.userAgent) ? '' : '<span>(silent switch off)</span>'}${isTest ? `<button onclick="pnSetView('practice')">Stop test</button>` : ''}</div>`;
   return h + '</div>';
 }
 function pnTestPickerHTML() {
-  const now = !!piano.prefs.testNow;
-  let h = `<p class="hint" style="margin-bottom:8px">${PN_TEST_LEN} questions on what you've been practicing, then a grade and a review of every miss.</p>`;
+  const now = !!piano.prefs.testNow, best = piano.speed || {};
+  let speed = `<div class="pn-card"><h3 style="margin-bottom:2px">⚡ Speed round</h3><p class="hint" style="margin-bottom:8px">${PN_SPEED_SECS} seconds. Tap as many notes right as you can.</p><div class="pn-lvls" style="margin-top:0">` +
+    PN_SPEED_DECKS.map(d => `<button class="pn-lvl" style="border-color:#e04e0a" onclick="pnStartSpeed('${d}')"><b style="color:#e04e0a">${PN_DECKS[d].short}</b><small>${best[d] ? 'Best ' + best[d] : '–'}</small></button>`).join('') + '</div></div>';
+  let h = speed + `<p class="hint" style="margin-bottom:8px">Tests: ${PN_TEST_LEN} questions on what you've been practicing, then a grade and a review of every miss.</p>`;
   h += `<div class="chip-row" style="margin-top:0"><span class="hint" style="align-self:center">Answers:</span><button class="chip ${now ? 'on' : ''}" onclick="pnSetTestNow(true)">Right away</button><button class="chip ${now ? '' : 'on'}" onclick="pnSetTestNow(false)">At the end</button></div>`;
-  h += '<div class="pn-card" style="padding:10px 12px">' + Object.entries(PN_TEST_LEVELS).map(([k, L]) => `<div class="hint" style="margin:5px 0;line-height:20px"><span class="pn-pill" style="background:${PN_LEVEL_COLOR[k]};font-size:11px">${L.name}</span> ${L.blurb}</div>`).join('') + '</div>';
+  h += '<p class="hint" style="margin:-2px 0 10px">Easy = 2 choices · Medium = 4 · Hard = type it · Keyboard = play it</p>';
   PN_ORDER.forEach(d => {
     const D = PN_DECKS[d];
     h += `<div class="pn-deck" style="cursor:default;flex-wrap:wrap"><span class="em">${D.em}</span><span class="grow"><h4>${D.name}</h4></span><span class="pn-lvls">` +
@@ -4288,21 +4350,23 @@ function pnProgressHTML() {
 function renderPiano() {
   const el = document.getElementById('piano-body'); if (!el) return;
   if (!document.getElementById('pane-piano').classList.contains('active')) return;
-  if (!pn.test && pn.view !== 'results') pnResumeTest();   // picks a half-done test back up after a reload
+  if (!pn.test && (pn.view === 'practice' || pn.view === 'test')) pnResumeTest();   // picks a half-done test back up after a reload
   pnSaveTest();
   if (!window.Vex) { el.innerHTML = '<p class="hint">Loading sheet music…</p>'; return pnLoadVF(renderPiano); }
   if (!pn.card && pn.view === 'practice') { pn.card = pnFreshCard(); pn.choices = pnNeedsChoices(pn.card) ? pnChoices(pn.card) : null; pn.sel = []; }
   let h = '';
   if (!piano.welcomed) h += '<div class="pn-welcome"><b>Merry Christmas! 🎄🎹</b>A little piano teacher, made just for you. Practice a few minutes a day, test yourself when you\'re ready, and watch the grades climb. Love, Michael<button onclick="pnDismissWelcome()" aria-label="Close">×</button></div>';
-  const tab = (v, label) => `<button class="chip ${pn.view === v || (v === 'test' && pn.view === 'results') ? 'on' : ''}" onclick="${v === 'test' && pn.view === 'test' ? '' : `pnSetView('${v}')`}">${label}</button>`;
+  const tab = (v, label) => `<button class="chip ${pn.view === v || (v === 'test' && ['results', 'speed', 'speedDone'].includes(pn.view)) ? 'on' : ''}" onclick="${v === 'test' && pn.view === 'test' ? '' : `pnSetView('${v}')`}">${label}</button>`;
   h += `<div class="pn-tabs">${tab('practice', 'Practice')}${tab('test', 'Test')}${tab('progress', 'Progress')}</div>`;
-  if (pn.view === 'practice') h += `<div class="chip-row">${PN_ORDER.map(d => `<button class="chip ${pn.deck === d && !pn.reviewIds ? 'on' : ''}" onclick="pnSetDeck('${d}')">${PN_DECKS[d].short}</button>`).join('')}</div>` + pnQuestionHTML();
+  if (pn.view === 'practice') { const nm = pnMissIds().length; h += `<div class="chip-row">${nm || pn.deck === 'misses' ? `<button class="chip pn-miss-chip ${pn.deck === 'misses' ? 'on' : ''}" onclick="pnSetDeck('misses')">🔁 Misses (${pn.deck === 'misses' && pn.reviewIds ? pn.reviewIds.length : nm})</button>` : ''}${PN_ORDER.map(d => `<button class="chip ${pn.deck === d && !pn.reviewIds ? 'on' : ''}" onclick="pnSetDeck('${d}')">${PN_DECKS[d].short}</button>`).join('')}</div>` + pnQuestionHTML(); }
   else if (pn.view === 'test') h += pn.test ? pnQuestionHTML() : pnTestPickerHTML();
   else if (pn.view === 'results') h += pnResultsHTML();
+  else if (pn.view === 'speed') h += pnSpeedHTML();
+  else if (pn.view === 'speedDone') h += pnSpeedDoneHTML();
   else h += pnProgressHTML();
   el.innerHTML = h;
   const stage = document.getElementById('pn-stage');
-  if (stage && pn.card && (pn.view === 'practice' || (pn.view === 'test' && pn.test))) pnDraw(stage, pn.card, false);
+  if (stage && pn.card && (pn.view === 'practice' || pn.view === 'speed' || (pn.view === 'test' && pn.test))) pnDraw(stage, pn.card, false);
   el.querySelectorAll('.pn-gstaff').forEach(g => { const [clef, i] = g.dataset.guide.split('|'); pnDrawGuide(g, clef, +i); });
   el.querySelectorAll('.pn-mini').forEach(m => { const mc = pnCard(m.dataset.card); if (mc.type === 'find') { m.classList.add('pn-letter'); m.textContent = pnNice(mc.item); } else pnDraw(m, mc, true); });
   if (pn.card && pn.card.type === 'find' && !pn.answered && pn.spoken !== pn.card && (pn.view === 'practice' || pn.view === 'test')) { pn.spoken = pn.card; pnSay(pn.card); }
