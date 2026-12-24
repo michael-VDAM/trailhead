@@ -3734,7 +3734,10 @@ function pianoLoad() {
 }
 let piano = pianoLoad();
 let pnSaveTimer = null;
+// Leaving the app (home button, app switch) pushes right away instead of waiting out the 1.5 s debounce.
+document.addEventListener('visibilitychange', () => { if (document.hidden && pnSaveTimer) { clearTimeout(pnSaveTimer); pnSaveTimer = null; cloudPush('piano'); } });
 function savePiano() {
+  piano.ts = Date.now();
   try { localStorage.setItem(PIANO_KEY, JSON.stringify(piano)); } catch {}
   clearTimeout(pnSaveTimer); pnSaveTimer = setTimeout(() => cloudPush('piano'), 1500);
 }
@@ -3926,13 +3929,23 @@ function pnLoadVF(cb) {
   if (window.Vex) return cb();
   if (pnVFWaiting) { pnVFWaiting.push(cb); return; }
   pnVFWaiting = [cb];
-  const s = document.createElement('script');
-  s.src = 'https://unpkg.com/vexflow@4.2.5/build/cjs/vexflow.js';
-  s.onload = () => { const q = pnVFWaiting; pnVFWaiting = null; q.forEach(f => f()); };
-  s.onerror = () => { pnVFWaiting = null; const el = document.getElementById('piano-body'); if (el) el.innerHTML = '<div class="pn-card pn-center">Couldn\'t load the sheet music. Check your internet connection, then tap Piano again.</div>'; };
-  document.head.appendChild(s);
+  const srcs = ['https://unpkg.com/vexflow@4.2.5/build/cjs/vexflow.js', 'https://cdn.jsdelivr.net/npm/vexflow@4.2.5/build/cjs/vexflow.js'];
+  const tryLoad = i => {
+    const s = document.createElement('script'); s.src = srcs[i];
+    s.onload = () => { const q = pnVFWaiting; pnVFWaiting = null; q.forEach(f => f()); };
+    s.onerror = () => {                                 // first source down? try the second before giving up
+      s.remove(); if (i + 1 < srcs.length) return tryLoad(i + 1);
+      pnVFWaiting = null; const el = document.getElementById('piano-body');
+      if (el) el.innerHTML = '<div class="pn-card pn-center">Couldn\'t load the sheet music. Check your internet connection.<div class="pn-row"><button class="btn primary" onclick="renderPiano()">Try again</button></div></div>';
+    };
+    document.head.appendChild(s);
+  };
+  tryLoad(0);
 }
 function pnDraw(el, c, small) {
+  try { pnDrawStaff(el, c, small); } catch (e) { console.warn('staff draw failed', c.id, e); el.innerHTML = `<div style="color:#1c2b3a;font-weight:700;padding:16px;text-align:center">${pnNice(c.type === 'note' ? pnLetter(c.key) + ' (' + c.clef + ' clef)' : pnAnswerText(c))}</div>`; }
+}
+function pnDrawStaff(el, c, small) {
   const VF = Vex.Flow; el.innerHTML = '';
   const w = Math.max(220, Math.min(el.clientWidth || 320, 460)), h = small ? 96 : 132;
   const r = new VF.Renderer(el, VF.Renderer.Backends.SVG); r.resize(w, h);
@@ -3954,10 +3967,12 @@ function pnDraw(el, c, small) {
 
 // ── flow ──
 function openPiano() { renderPiano(); }
+let pnResizeT = null;
+window.addEventListener('resize', () => { clearTimeout(pnResizeT); pnResizeT = setTimeout(() => { if (document.getElementById('pane-piano')?.classList.contains('active') && !document.activeElement?.matches?.('#pn-type')) renderPiano(); }, 250); });
 function pnSetView(v) {
   clearTimeout(pnAutoNext);
   if (pn.view === 'test' && pn.test && v !== 'test' && !confirm('Stop this test? It won\'t be graded.')) return;
-  if (pn.view === 'test' || pn.view === 'results') { pn.test = null; pn.card = null; }
+  if (pn.view === 'test' || pn.view === 'results') { pn.test = null; pn.card = null; try { localStorage.removeItem(PN_TEST_KEY); } catch {} }
   if (v === 'test') pn.test = null;
   pn.view = v; pn.answered = false;
   renderPiano();
@@ -4039,6 +4054,14 @@ function pnStartTest(deck, lv = 'medium') {
 }
 // A test asks about what she's been practicing, but never fewer than 5 items.
 function pnTestPool(deck) { const D = PN_DECKS[deck]; return D.pool.slice(0, Math.max(pnLevel(deck), Math.min(5, D.pool.length))).map(x => deck + '|' + x); }
+const PN_TEST_KEY = 'trailhead-piano-test';
+function pnSaveTest() { try { if (pn.test && pn.view === 'test') localStorage.setItem(PN_TEST_KEY, JSON.stringify(pn.test)); else localStorage.removeItem(PN_TEST_KEY); } catch {} }
+function pnResumeTest() {
+  let t = null; try { t = JSON.parse(localStorage.getItem(PN_TEST_KEY)); } catch {}
+  if (!t || !t.qs || t.i >= t.qs.length || Date.now() - t.start > 12 * 3600 * 1000) { try { localStorage.removeItem(PN_TEST_KEY); } catch {} return false; }
+  pn.test = t; pn.view = 'test'; pn.card = pnCard(t.qs[t.i]); pn.choices = pnTestChoices(pn.card); pn.answered = false; pn.sel = [];
+  return true;
+}
 function pnFinishTest() {
   const t = pn.test, right = t.answers.filter(a => a.ok).length, total = t.answers.length;
   t.pct = Math.round(100 * right / total); t.grade = pnGrade(t.pct); t.secs = Math.round((Date.now() - t.start) / 1000);
@@ -4099,11 +4122,11 @@ function pnQuestionHTML() {
     if (pn.answered) { if (Array.isArray(pn.given)) pn.given.forEach(pc => { if (!hl[pc]) hl[pc] = 'bad'; }); pnShowPcs(c).forEach(pc => { hl[pc] = 'ok'; }); }
     else (pn.sel || []).forEach(pc => { hl[pc] = 'sel'; });
     h += pnKeyboard(hl, pn.answered);
-    if (!pn.answered) h += `<div class="pn-row"><button class="btn primary" onclick="pnAnswer((pn.sel || []).slice())">Check</button><button class="btn" onclick="pn.sel = []; renderPiano()">Clear</button></div>`;
+    if (!pn.answered) h += `<div class="pn-row"><button class="btn primary" onclick="if ((pn.sel || []).length) pnAnswer(pn.sel.slice())"${(pn.sel || []).length ? '' : ' disabled style="opacity:.45"'}>Check</button><button class="btn" onclick="pn.sel = []; renderPiano()">Clear</button></div>`;
   }
   else if (isTest && pn.test.lv === 'keys') h += pnKeyboard(hl, pn.answered);
   else if (isTest && !pn.choices && pn.answered) h += pnKeyboard(hl, true);
-  else if (isTest && !pn.choices) h += `<div class="pn-type"><input id="pn-type" autocomplete="off" autocapitalize="characters"${c.type === 'note' ? ' oninput="if(/^[a-gA-G]$/.test(this.value.trim())) pnTyped()"' : ''} placeholder="${c.type === 'note' ? 'Type the letter, like C' : c.type === 'chord' ? 'Like C major or A minor' : 'Like G or B flat'}" onkeydown="if(event.key==='Enter') pnTyped()"><button class="btn primary" onclick="pnTyped()">Check</button></div>`;
+  else if (isTest && !pn.choices) h += `<div class="pn-type"><input id="pn-type" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="characters"${c.type === 'note' ? ' oninput="if(/^[a-gA-G]$/.test(this.value.trim())) pnTyped()"' : ''} placeholder="${c.type === 'note' ? 'Type the letter, like C' : c.type === 'chord' ? 'Like C major or A minor' : 'Like G or B flat'}" onkeydown="if(event.key==='Enter') pnTyped()"><button class="btn primary" onclick="pnTyped()">Check</button></div>`;
   else if ((c.type === 'note' || c.type === 'find') && !isTest) h += pnKeyboard(hl, pn.answered);
   else {
     h += '<div class="pn-choices">' + pn.choices.map((x, i) => {
@@ -4115,7 +4138,7 @@ function pnQuestionHTML() {
   }
   if (pn.answered && (!pn.ok || pn.unlocked)) h += `<div class="pn-row"><button class="btn primary" onclick="pnNext()">Next →</button>${piano.prefs.sound === false ? '' : '<button class="btn" onclick="pnPlayCard(pn.card)">🔊 Hear it</button>'}</div>`;
   if (pn.view === 'practice' && pn.reviewIds && !pn.reviewIds.length) h += `<div class="pn-fb ok">All caught up on your misses! 🎉</div><div class="pn-row"><button class="btn primary" onclick="pnSetDeck(pn.deck)">Back to regular practice</button></div>`;
-  h += `<div class="pn-small">${c.type === 'note' && (!isTest || pn.test.lv === 'keys') ? `<button onclick="pnToggleLabels()">Letters on keys: ${piano.prefs.labels ? 'on' : 'off'}</button>` : ''}<button onclick="pnToggleSound()">Sound: ${piano.prefs.sound === false ? 'off' : 'on'}</button>${isTest ? `<button onclick="pnSetView('practice')">Stop test</button>` : ''}</div>`;
+  h += `<div class="pn-small">${c.type === 'note' && (!isTest || pn.test.lv === 'keys') ? `<button onclick="pnToggleLabels()">Letters on keys: ${piano.prefs.labels ? 'on' : 'off'}</button>` : ''}<button onclick="pnToggleSound()">Sound: ${piano.prefs.sound === false ? 'off' : 'on'}</button>${piano.prefs.sound === false ? '' : '<span>(iPhone: silent switch off)</span>'}${isTest ? `<button onclick="pnSetView('practice')">Stop test</button>` : ''}</div>`;
   return h + '</div>';
 }
 function pnTestPickerHTML() {
@@ -4172,6 +4195,8 @@ function pnProgressHTML() {
 function renderPiano() {
   const el = document.getElementById('piano-body'); if (!el) return;
   if (!document.getElementById('pane-piano').classList.contains('active')) return;
+  if (!pn.test && pn.view !== 'results') pnResumeTest();   // picks a half-done test back up after a reload
+  pnSaveTest();
   if (!window.Vex) { el.innerHTML = '<p class="hint">Loading sheet music…</p>'; return pnLoadVF(renderPiano); }
   if (!pn.card && pn.view === 'practice') { const ids = pnUnlocked(pn.deck); pn.card = pnCard(pnPick(ids)); pn.choices = pn.card.type === 'note' ? null : pnChoices(pn.card); }
   let h = '';
@@ -4242,7 +4267,8 @@ const CLOUD_COLLECTIONS = {
   // Piano progress (cards, levels, test grades) is PERSONAL.
   piano: { owner: 'me', kind: 'object',
     get: () => piano,
-    set: v => { if (v && v.v) { piano = v; piano.cards ||= {}; piano.level ||= {}; piano.tests ||= []; piano.days ||= {}; piano.prefs ||= { labels: true }; try { localStorage.setItem(PIANO_KEY, JSON.stringify(v)); } catch {} renderPiano(); } } },
+    set: v => { if (v && v.v) { if (piano.ts && (v.ts || 0) < piano.ts) { setTimeout(() => cloudPush('piano'), 0); return; }   // ours is newer: keep it, send it up
+      piano = v; piano.cards ||= {}; piano.level ||= {}; piano.tests ||= []; piano.days ||= {}; piano.prefs ||= { labels: true }; try { localStorage.setItem(PIANO_KEY, JSON.stringify(v)); } catch {} renderPiano(); } } },
 };
 function ownerKey(coll) { return CLOUD_COLLECTIONS[coll].owner === 'me' ? cloudUser.id : 'shared'; }
 // 'map' collections (hikes/eats checkmarks) union by key, cloud wins collisions.
