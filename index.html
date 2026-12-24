@@ -3680,8 +3680,9 @@ const PIANO_KEY = 'trailhead-piano-v1';
 const PN_TEST_LEN = 15;
 const PN_TEST_LEVELS = { easy: { name: 'Easy', opts: 2, blurb: 'pick from 2 answers' },
   medium: { name: 'Medium', opts: 4, blurb: 'pick from 4 answers' },
-  hard: { name: 'Hard', opts: 0, blurb: 'type the answer' } };
-const PN_LEVEL_COLOR = { easy: '#1fa463', medium: '#2f8fd8', hard: '#7d2fd9' };
+  hard: { name: 'Hard', opts: 0, blurb: 'type the answer' },
+  keys: { name: 'Keyboard', opts: -1, blurb: 'tap the key on the piano (notes only)', notesOnly: true } };
+const PN_LEVEL_COLOR = { easy: '#1fa463', medium: '#2f8fd8', hard: '#7d2fd9', keys: '#e04e0a' };
 const PN_LETTERS = ['c', 'd', 'e', 'f', 'g', 'a', 'b'];
 const PN_NAT = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 const PN_PC_NAME = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -3924,7 +3925,7 @@ function pnCheck(c, given) {
   const want = c.type === 'note' ? pnLetter(c.key) : c.item;
   return given === want || pnNorm(given) === pnNorm(want.replace('♯', '#').replace('♭', 'b'));
 }
-function pnTestChoices(c) { const o = PN_TEST_LEVELS[pn.test.lv].opts; return o ? pnChoices(c, o) : null; }
+function pnTestChoices(c) { const o = PN_TEST_LEVELS[pn.test.lv].opts; return o > 0 ? pnChoices(c, o) : null; }
 function pnTyped() { const el = document.getElementById('pn-type'); const v = el && el.value.trim(); if (v) pnAnswer(v); }
 function pnTap(pc) {
   if (!pn.card || pn.card.type !== 'note') return;
@@ -3993,7 +3994,7 @@ function pnKeyboard(hl, off) {
 function pnQuestionHTML() {
   const c = pn.card; if (!c) return '';
   const isTest = pn.view === 'test', t = pn.test;
-  const ask = c.type === 'note' ? (isTest ? 'Which note is this?' : 'Tap the key for this note') : c.type === 'keysig' ? 'Which major key has this key signature?' : c.type === 'scale' ? 'Which major scale is this?' : 'Name this chord';
+  const ask = c.type === 'note' ? (isTest && pn.test.lv !== 'keys' ? 'Which note is this?' : 'Tap the key for this note') : c.type === 'keysig' ? 'Which major key has this key signature?' : c.type === 'scale' ? 'Which major scale is this?' : 'Name this chord';
   let h = '<div class="pn-card">';
   if (isTest) h += `<div class="pn-meta"><span>${PN_TEST_LEVELS[t.lv].name} test · ${PN_DECKS[t.deck].short}</span><span>Question ${t.i + 1} of ${t.qs.length}</span></div><div class="pn-prog"><i style="width:${100 * t.i / t.qs.length}%"></i></div>`;
   else {
@@ -4010,7 +4011,8 @@ function pnQuestionHTML() {
     if (pn.ok) h += `<div class="pn-fb ok">✓ ${ans}${pn.unlocked ? ` <br>🎉 New one unlocked: ${pn.unlocked}` : ''}<div class="why">${pnWhy(c)}</div></div>`;
     else h += `<div class="pn-fb bad">Not quite: that's ${c.type === 'note' ? PN_PC_NAME[pn.given] : pnChoiceText(c.deck, pn.given)}. The answer is ${ans}.<div class="why">${pnWhy(c)}</div></div>`;
   }
-  if (isTest && !pn.choices) h += `<div class="pn-type"><input id="pn-type" autocomplete="off" autocapitalize="characters" placeholder="${c.type === 'note' ? 'Type the letter, like C' : c.type === 'chord' ? 'Like C major or A minor' : 'Like G or B flat'}" onkeydown="if(event.key==='Enter') pnTyped()"><button class="btn primary" onclick="pnTyped()">Check</button></div>`;
+  if (isTest && pn.test.lv === 'keys') h += pnKeyboard({}, false);
+  else if (isTest && !pn.choices) h += `<div class="pn-type"><input id="pn-type" autocomplete="off" autocapitalize="characters" placeholder="${c.type === 'note' ? 'Type the letter, like C' : c.type === 'chord' ? 'Like C major or A minor' : 'Like G or B flat'}" onkeydown="if(event.key==='Enter') pnTyped()"><button class="btn primary" onclick="pnTyped()">Check</button></div>`;
   else if (c.type === 'note' && !isTest) h += pnKeyboard(hl, pn.answered);
   else {
     h += '<div class="pn-choices">' + pn.choices.map((x, i) => {
@@ -4021,7 +4023,7 @@ function pnQuestionHTML() {
   }
   if (pn.answered && (!pn.ok || pn.unlocked)) h += `<div class="pn-row"><button class="btn primary" onclick="pnNext()">Next →</button><button class="btn" onclick="pnPlayCard(pn.card)">🔊 Hear it</button></div>`;
   if (pn.view === 'practice' && pn.reviewIds && !pn.reviewIds.length) h += `<div class="pn-fb ok">All caught up on your misses! 🎉</div><div class="pn-row"><button class="btn primary" onclick="pnSetDeck(pn.deck)">Back to regular practice</button></div>`;
-  h += `<div class="pn-small">${c.type === 'note' && !isTest ? `<button onclick="pnToggleLabels()">Letters on keys: ${piano.prefs.labels ? 'on' : 'off'}</button>` : ''}${isTest ? `<button onclick="pnSetView('practice')">Stop test</button>` : ''}</div>`;
+  h += `<div class="pn-small">${c.type === 'note' && (!isTest || pn.test.lv === 'keys') ? `<button onclick="pnToggleLabels()">Letters on keys: ${piano.prefs.labels ? 'on' : 'off'}</button>` : ''}${isTest ? `<button onclick="pnSetView('practice')">Stop test</button>` : ''}</div>`;
   return h + '</div>';
 }
 function pnTestPickerHTML() {
@@ -4030,7 +4032,7 @@ function pnTestPickerHTML() {
   PN_ORDER.forEach(d => {
     const D = PN_DECKS[d];
     h += `<div class="pn-deck" style="cursor:default;flex-wrap:wrap"><span class="em">${D.em}</span><span class="grow"><h4>${D.name}</h4></span><span class="pn-lvls">` +
-      Object.keys(PN_TEST_LEVELS).map(k => {
+      Object.keys(PN_TEST_LEVELS).filter(k => !PN_TEST_LEVELS[k].notesOnly || D.kind === 'note').map(k => {
         const last = piano.tests.find(x => x.deck === d && (x.lv || 'medium') === k);
         return `<button class="pn-lvl" style="border-color:${PN_LEVEL_COLOR[k]}" onclick="pnStartTest('${d}','${k}')"><b style="color:${PN_LEVEL_COLOR[k]}">${PN_TEST_LEVELS[k].name}</b><small>${last ? last.grade + ' · ' + last.pct + '%' : '–'}</small></button>`;
       }).join('') + '</span></div>';
