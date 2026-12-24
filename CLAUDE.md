@@ -94,6 +94,9 @@ Sight-reading flashcards. Three tabs: **Practice** (spaced repetition), **Test**
 - **Note guide** (practice only): lines and spaces of the current clef with letters and the memory phrase (`PN_GUIDE`). Right answers show just "✓ C"; the explanation is only on misses.
 - **Misses chip** (practice): every card whose last answer was wrong (`b === 0 && s > 0`, `pnMissIds`), across decks; a pseudo-deck `misses` using the existing `reviewIds` flow. Only shown when there's something to review.
 - **Speed round** (Test tab): 60 s, keyboard, Treble/Bass/Both/Find key, no pauses; best per deck in `piano.speed`; badge "Speed demon" at 30. Views `speed`/`speedDone`.
+- **Beats** (`rhythm` deck): one note or rest in 4/4, "how many beats?" Choices are distinct beat COUNTS (whole note and whole rest are both 4), typed answers go through `pnBeatParse` ("1/2", "half", "1 1/2", "one and a half"). Dots via `VF.Dot.buildAndAttach`.
+- **Steps** (`interval` deck): two notes, step/skip/leap up/down or same. Card ids are the CATEGORY (`interval|skipup`) and `pnCard` makes a fresh example each call, so spaced repetition and Misses work per category. Distance = staff positions (step 1, skip 2, leap 3+).
+- Deck chips are ONE swipeable row (`.pn-decks`) that keeps the chosen deck centered.
 - **Simplicity wins** (Michael, repeatedly): reuse existing flows, one line over a card, hide what isn't needed.
 - Notation: **VexFlow 4.2.5** lazy-loaded from unpkg on first open (`pnLoadVF`), staff always on white "paper" in both themes. Sound: Web Audio synth (`pnTone`), no files; iPhones play nothing while the silent switch is on.
 - Collection `piano` is personal (`owner: 'me'`, kind object). Spellings come from `pnSpell` (letter + pitch class), so scales and chords get correct sharps/flats.

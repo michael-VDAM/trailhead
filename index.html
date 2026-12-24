@@ -438,6 +438,9 @@
     .pn-gstaff { min-height: 100px; }
     .pn-flash-ok { color: var(--success); }
     .pn-flash-bad { color: var(--danger); }
+    .pn-decks { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; }
+    .pn-decks::-webkit-scrollbar { display: none; }
+    .pn-decks .chip { flex: none; }
     .pn-miss-chip { border-color: var(--danger); color: var(--danger); }
     .pn-letter { font-size: 64px; font-weight: 800; color: #1c2b3a; cursor: pointer; }
     .pn-miss .pn-letter { font-size: 34px; }
@@ -3711,7 +3714,11 @@ const PN_DECKS = {
   bass: { name: 'Bass clef notes', short: 'Bass', em: '🎹', kind: 'note', start: 3,
     pool: ['c/4', 'f/3', 'c/3', 'a/3', 'd/3', 'g/3', 'e/3', 'b/3', 'g/2', 'b/2', 'a/2', 'f/2', 'e/2', 'f#/3', 'bb/2', 'c#/3', 'eb/3', 'g#/2', 'ab/2', 'd/4', 'e/4', 'd/2', 'c/2', 'f/4', 'b/1', 'g/4', 'a/1', 'a/4', 'g/1'] },
   both: { name: 'Both clefs', short: 'Both', em: '🎶', kind: 'note' },
-  melody: { name: 'Melodies', short: 'Melody', em: '📖', kind: 'melody' },   // made up on the fly from the notes she's learned
+  melody: { name: 'Melodies', short: 'Melody', em: '📖', kind: 'melody' },
+  interval: { name: 'Steps and skips', short: 'Steps', em: '↕️', kind: 'choice', start: 5,
+    pool: ['same', 'stepup', 'stepdown', 'skipup', 'skipdown', 'leapup', 'leapdown'] },
+  rhythm: { name: 'Beats', short: 'Beats', em: '🥁', kind: 'choice', start: 4,
+    pool: ['w', 'h', 'q', '8', 'hd', 'wr', 'hr', 'qr', 'qd', '8r', '16'] },   // made up on the fly from the notes she's learned
   find: { name: 'Find the key', short: 'Find key', em: '👆', kind: 'find', start: 7,
     pool: ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'F#', 'Bb', 'C#', 'Eb', 'Ab'] },
   keysig: { name: 'Key signatures', short: 'Key sigs', em: '🔑', kind: 'choice', start: 4,
@@ -3721,7 +3728,7 @@ const PN_DECKS = {
   chord: { name: 'Chords', short: 'Chords', em: '🎵', kind: 'choice', start: 6,
     pool: ['C', 'F', 'G', 'Am', 'Dm', 'Em', 'D', 'A', 'E', 'Cm', 'Gm', 'Fm', 'Bb', 'Eb'] },
 };
-const PN_ORDER = ['treble', 'bass', 'both', 'melody', 'find', 'keysig', 'scale', 'chord'];
+const PN_ORDER = ['treble', 'bass', 'both', 'melody', 'interval', 'rhythm', 'find', 'keysig', 'scale', 'chord'];
 const PN_LANDMARK = {
   'treble|c/4': 'Middle C, on its own little line below the staff.',
   'treble|g/4': 'Treble G: the treble clef curls around this line.',
@@ -3737,6 +3744,35 @@ const PN_FLATS = { F: 1, Bb: 2, Eb: 3, Ab: 4, Db: 5 };
 function pnMigrate(p) {
   if ((p.pv || 1) < 2) { ['treble', 'bass'].forEach(d => { if ((p.level[d] || 0) > 13) p.level[d] += 6; }); p.pv = 2; }
   return p;
+}
+// Beats: how long each note or rest lasts in 4/4 time.
+const PN_BEATS = { w: 4, h: 2, q: 1, 8: 0.5, hd: 3, qd: 1.5, 16: 0.25, wr: 4, hr: 2, qr: 1, '8r': 0.5 };
+const PN_RNAME = { w: 'Whole note', h: 'Half note', q: 'Quarter note', 8: 'Eighth note', hd: 'Dotted half note', qd: 'Dotted quarter note', 16: 'Sixteenth note',
+  wr: 'Whole rest', hr: 'Half rest', qr: 'Quarter rest', '8r': 'Eighth rest' };
+const PN_RWHY = { w: 'An open oval with no stem.', h: 'Open, with a stem.', q: 'Filled in, with a stem.', 8: 'Filled in, with one flag. Two eighths make 1 beat.',
+  hd: 'The dot adds half the note again: 2 + 1.', qd: 'The dot adds half the note again: 1 + ½.', 16: 'Two flags. Four sixteenths make 1 beat.',
+  wr: 'A block hanging DOWN from a line (silence).', hr: 'A block sitting UP on a line, like a hat (silence).', qr: 'The squiggle (silence).', '8r': 'Looks like a 7 (silence).' };
+const pnBeatText = v => ({ 4: '4 beats', 3: '3 beats', 2: '2 beats', 1.5: '1½ beats', 1: '1 beat', 0.5: '½ beat', 0.25: '¼ beat' })[v] || v + ' beats';
+function pnBeatParse(t) {                // "2", "two", "1/2", "half", "½", "1.5", "1 1/2", "1½"
+  t = String(t).toLowerCase().replace(/beats?/g, '').replace(/and a half|½/g, ' .5').replace(/quarter|¼/g, ' .25').replace(/half/g, ' .5').trim();
+  const words = { one: 1, two: 2, three: 3, four: 4 };
+  let n = 0; for (const part of t.split(/\s+/)) { if (!part) continue; if (words[part] != null) n += words[part]; else if (/^\d+\/\d+$/.test(part)) { const [a, b] = part.split('/'); n += a / b; } else if (!isNaN(parseFloat(part))) n += parseFloat(part); else return NaN; }
+  return n;
+}
+// Steps and skips: the distance on the staff from one note to the next.
+const PN_INAME = { same: 'Same note', stepup: 'Step up', stepdown: 'Step down', skipup: 'Skip up', skipdown: 'Skip down', leapup: 'Leap up', leapdown: 'Leap down' };
+function pnIntervalKeys(item) {
+  const d0 = { same: 0, stepup: 1, stepdown: -1, skipup: 2, skipdown: -2 }[item];
+  for (let tries = 0; tries < 50; tries++) {
+    const clef = Math.random() < 0.5 ? 'treble' : 'bass';
+    const naturals = pnTestPool(clef).map(id => id.split('|')[1]).filter(k => !pnParse(k).acc);
+    const k1 = naturals[Math.floor(Math.random() * naturals.length)], { l, o } = pnParse(k1), li = PN_LETTERS.indexOf(l);
+    const d = d0 != null ? d0 : (item === 'leapup' ? 1 : -1) * (3 + Math.floor(Math.random() * 3));   // a leap is 4 to 6 letters away
+    const k2 = PN_LETTERS[((li + d) % 7 + 7) % 7] + '/' + (o + Math.floor((li + d) / 7));
+    const p = pnStaffPos(clef, k2);
+    if (p >= -3 && p <= 11) return { clef, keys: [k1, k2] };       // keep it on or near the staff
+  }
+  return { clef: 'treble', keys: ['c/5', 'c/5'] };
 }
 function pianoLoad() {
   let p = null;
@@ -3799,9 +3835,12 @@ function pnMelodyId() {
 function pnCard(id) {
   if (id.startsWith('melody|')) { const [, clef, ks] = id.split('|'); return { id, deck: 'melody', type: 'melody', clef, keys: ks.split(',') }; }
   const [deck, item] = id.split('|');
+  if (deck === 'interval') return { id, deck, type: 'interval', item, ...pnIntervalKeys(item) };   // a fresh example of that distance each time
   return PN_DECKS[deck].kind === 'note' ? { id, deck, type: 'note', clef: deck, key: item } : { id, deck, type: deck, item };
 }
 function pnAnswerText(c) {
+  if (c.type === 'rhythm') return typeof c.item === 'number' ? pnBeatText(c.item) : pnBeatText(PN_BEATS[c.item]);
+  if (c.type === 'interval') return PN_INAME[c.item];
   if (c.type === 'melody') return c.keys.map(pnLetter).join(' ');
   if (c.type === 'note') return pnLetter(c.key);
   if (c.type === 'find') return pnNice(c.item);
@@ -3810,6 +3849,8 @@ function pnAnswerText(c) {
 }
 function pnChoiceText(deck, item) { return pnAnswerText({ type: deck, item }); }
 function pnWhy(c) {
+  if (c.type === 'rhythm') return `${PN_RNAME[c.item]}: ${PN_RWHY[c.item]}`;
+  if (c.type === 'interval') return 'Line to the next space (or space to the next line) is a step. Line to line, or space to space, is a skip. Bigger than that is a leap.';
   if (c.type === 'melody') return 'Read left to right. Tip: watch whether each note steps up, steps down, or stays the same.';
   if (c.type === 'find') {
     if (c.item.length > 1) return 'A sharp (♯) is the black key just right of its letter; a flat (♭) is the black key just left.';
@@ -3865,7 +3906,7 @@ function pnMaybeUnlock(deck) {
   if (!pnUnlocked(deck).every(id => (piano.cards[id] || {}).b >= 2)) return null;
   piano.level[deck] = lv + 1;
   const item = D.pool[lv];
-  return D.kind === 'note' ? `${pnLetter(item)} on the ${deck} clef` : pnChoiceText(deck, item);
+  return D.kind === 'note' ? `${pnLetter(item)} on the ${deck} clef` : deck === 'rhythm' ? PN_RNAME[item] : deck === 'interval' ? PN_INAME[item] : pnChoiceText(deck, item);
 }
 function pnPick(ids, avoid) {
   const w = ids.map(id => Math.pow(2, 4 - Math.min(4, (piano.cards[id] || {}).b || 0)) * (id === avoid && ids.length > 1 ? 0.02 : 1));
@@ -3874,6 +3915,10 @@ function pnPick(ids, avoid) {
   return ids[ids.length - 1];
 }
 function pnChoices(c, n = 4) {
+  if (c.type === 'rhythm') {
+    const want = PN_BEATS[c.item], vals = [...new Set(PN_DECKS.rhythm.pool.slice(0, Math.max(pnLevel('rhythm') + 2, 6)).map(x => PN_BEATS[x]))].filter(v => v !== want);
+    return pnShuffle([want, ...pnShuffle(vals).slice(0, n - 1)]);
+  }
   if (c.type === 'note') {
     const ans = pnLetter(c.key), apc = pnPc(c.key), { l, acc } = pnParse(c.key);
     const names = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'F♯', 'C♯', 'G♯', 'D♯', 'B♭', 'E♭', 'A♭', 'D♭'];
@@ -3919,6 +3964,8 @@ const PN_BADGES = [
   { id: 'melody25', em: '📖', name: 'Sight reader', how: 'Play 25 melodies perfectly', test: () => (piano.mel || 0) >= 25 },
   { id: 'treble', em: '🎼', name: 'Treble master', how: 'Master every treble clef note', test: () => pnMastered('treble') },
   { id: 'bass', em: '🎻', name: 'Bass master', how: 'Master every bass clef note', test: () => pnMastered('bass') },
+  { id: 'rhythm', em: '🥁', name: 'Rhythm reader', how: 'Master every note and rest length', test: () => pnMastered('rhythm') },
+  { id: 'interval', em: '↕️', name: 'Shape reader', how: 'Master steps, skips, and leaps', test: () => pnMastered('interval') },
   { id: 'keysig', em: '🔑', name: 'Key keeper', how: 'Master every key signature', test: () => pnMastered('keysig') },
   { id: 'scale', em: '🪜', name: 'Scale climber', how: 'Master every major scale', test: () => pnMastered('scale') },
   { id: 'chord', em: '🎵', name: 'Chord champ', how: 'Master every chord', test: () => pnMastered('chord') },
@@ -3954,6 +4001,8 @@ function pnTone(midi, at = 0, len = 1.4) {
   } catch {}
 }
 function pnPlayCard(c) {
+  if (c.type === 'rhythm') { if (!PN_RNAME[c.item].includes('rest')) pnTone(71, 0, Math.max(0.25, PN_BEATS[c.item] * 0.5)); return; }
+  if (c.type === 'interval') return c.keys.forEach((k, i) => pnTone(pnMidi(k), i * 0.5, 0.8));
   if (c.type === 'melody') return c.keys.forEach((k, i) => pnTone(pnMidi(k), i * 0.45, 0.7));
   if (c.type === 'find') pnTone(60 + pnCardPc(c));
   else if (c.type === 'note') pnTone(pnMidi(c.key));
@@ -3989,15 +4038,21 @@ function pnDrawStaff(el, c, small) {
   const w = Math.max(220, Math.min(el.clientWidth || 320, 460)), h = small ? 124 : 156;
   const r = new VF.Renderer(el, VF.Renderer.Backends.SVG); r.resize(w, h);
   const ctx = r.getContext(); ctx.setFillStyle('#1c2b3a'); ctx.setStrokeStyle('#1c2b3a');
-  const clef = c.type === 'note' || c.type === 'melody' ? c.clef : 'treble';
+  const clef = c.type === 'note' || c.type === 'melody' || c.type === 'interval' ? c.clef : 'treble';
   const st = new VF.Stave(4, small ? 12 : 22, w - 8);
-  st.addClef(clef); if (c.type === 'keysig') st.addKeySignature(c.item);
+  st.addClef(clef); if (c.type === 'keysig') st.addKeySignature(c.item); if (c.type === 'rhythm') st.addTimeSignature('4/4');
   st.setContext(ctx).draw();
   const note = (keys, dur) => { const n = new VF.StaveNote({ clef, keys, duration: dur }); keys.forEach((k, i) => { const a = pnParse(k).acc; if (a) n.addModifier(new VF.Accidental(a), i); }); return n; };
   let notes = [];
   if (c.type === 'note') notes = [note([c.key], 'w')];
   else if (c.type === 'chord') notes = [note(pnChordKeys(c.item), 'w')];
   else if (c.type === 'scale') notes = pnScaleKeys(c.item).map(k => note([k], 'q'));
+  else if (c.type === 'interval') notes = c.keys.map(k => note([k], 'h'));
+  else if (c.type === 'rhythm') {
+    const dur = { hd: 'h', qd: 'q' }[c.item] || c.item, n = new VF.StaveNote({ clef, keys: ['b/4'], duration: dur });
+    if (c.item.endsWith('d')) VF.Dot.buildAndAttach([n], { all: true });
+    notes = [n];
+  }
   else if (c.type === 'melody') {
     const live = !small && pn.card && pn.card.id === c.id, sel = live ? (pn.sel || []) : [];
     const reveal = !(pn.view === 'test' && pn.test && !pn.test.now);           // "at the end" tests don't show right/wrong per note
@@ -4041,6 +4096,8 @@ function pnTestAdvance() {
   renderPiano();
 }
 function pnSaid(c, given) {             // what she answered, as words
+  if (c.type === 'rhythm') { const v = typeof given === 'number' ? given : pnBeatParse(given); return isNaN(v) ? pnEsc(given) : pnBeatText(v); }
+  if (c.type === 'interval') return PN_INAME[given] || pnEsc(given);
   if (typeof given === 'number') return PN_PC_NAME[given];
   if (Array.isArray(given)) return given.length ? given.map(pc => PN_PC_NAME[pc]).join(' ') : 'nothing';
   if (c.type === 'note') { const n = pnNorm(given); return /^[a-g][#b]?$/.test(n) ? pnNice(n[0].toUpperCase() + n.slice(1)) : pnEsc(given); }
@@ -4065,6 +4122,8 @@ const pnNorm = t => String(t).toLowerCase().replace(/♭/g, 'b').replace(/♯/g,
   .replace(/major|maj/g, '').replace(/minor|min/g, 'm').replace(/[^a-g#m]/g, '');
 function pnCardPc(c) { return c.type === 'note' ? pnPc(c.key) : pnRootPc(pnRootOf(c.item)); }
 function pnCheck(c, given) {
+  if (c.type === 'rhythm') return (typeof given === 'number' ? given : pnBeatParse(given)) === PN_BEATS[c.item];
+  if (c.type === 'interval') { const g = String(given).toLowerCase().replace(/[^a-z]/g, ''); return g === c.item || (c.item === 'same' && ['same', 'samenote', 'repeat'].includes(g)); }
   if (c.type === 'melody') return Array.isArray(given) && given.length === c.keys.length && c.keys.every((k, i) => given[i] === pnPc(k));
   if (Array.isArray(given)) { const want = [...new Set(pnShowPcs(c))]; return given.length === want.length && want.every(pc => given.includes(pc)); }
   if (typeof given === 'number') return given === pnCardPc(c);                // tapped a key
@@ -4252,7 +4311,7 @@ function pnKeyboard(hl, off) {
 function pnQuestionHTML() {
   const c = pn.card; if (!c) return '';
   const isTest = pn.view === 'test', t = pn.test;
-  const ask = c.type === 'melody' ? `Play these ${c.keys.length} notes, left to right` : pnMulti() ? (c.type === 'scale' ? 'Tap every note of this scale, then Check' : 'Tap the notes of this chord, then Check') : c.type === 'find' ? 'Tap this key' : c.type === 'note' ? (isTest && pn.test.lv !== 'keys' ? 'Which note is this?' : 'Tap the key for this note') : c.type === 'keysig' ? 'Which major key has this key signature?' : c.type === 'scale' ? 'Which major scale is this?' : 'Name this chord';
+  const ask = c.type === 'rhythm' ? 'How many beats does this get? (4/4 time)' : c.type === 'interval' ? 'From the first note to the second: step, skip, or leap?' : c.type === 'melody' ? `Play these ${c.keys.length} notes, left to right` : pnMulti() ? (c.type === 'scale' ? 'Tap every note of this scale, then Check' : 'Tap the notes of this chord, then Check') : c.type === 'find' ? 'Tap this key' : c.type === 'note' ? (isTest && pn.test.lv !== 'keys' ? 'Which note is this?' : 'Tap the key for this note') : c.type === 'keysig' ? 'Which major key has this key signature?' : c.type === 'scale' ? 'Which major scale is this?' : 'Name this chord';
   let h = '<div class="pn-card">';
   if (isTest) h += `<div class="pn-meta"><span>${PN_TEST_LEVELS[t.lv].name} test · ${PN_DECKS[t.deck].short}</span><span>Question ${t.i + 1} of ${t.qs.length}</span></div><div class="pn-prog"><i style="width:${100 * t.i / t.qs.length}%"></i></div>`;
   else {
@@ -4264,7 +4323,7 @@ function pnQuestionHTML() {
   h += `<div class="pn-prompt">${ask}</div>`;
   const hl = {};
   if (pn.answered) {
-    if (c.type !== 'melody') pnShowPcs(c).forEach(pc => { hl[pc] = c.type === 'note' || c.type === 'find' ? 'ok' : 'show'; });
+    if (!['melody', 'rhythm', 'interval'].includes(c.type)) pnShowPcs(c).forEach(pc => { hl[pc] = c.type === 'note' || c.type === 'find' ? 'ok' : 'show'; });
     if (!pn.ok && typeof pn.given === 'number') hl[pn.given] = 'bad';
     const ans = pnAnswerText(c);
     if (pn.ok) h += `<div class="pn-fb ok">✓ ${ans}${pn.unlocked ? ` <br>🎉 New one unlocked: ${pn.unlocked}` : ''}${c.type === 'note' || c.type === 'find' || c.type === 'melody' ? '' : `<div class="why">${pnWhy(c)}</div>`}</div>`;
@@ -4277,16 +4336,16 @@ function pnQuestionHTML() {
     if (!pn.answered) h += `<div class="pn-row"><button class="btn primary" onclick="if ((pn.sel || []).length) pnAnswer(pn.sel.slice())"${(pn.sel || []).length ? '' : ' disabled style="opacity:.45"'}>Check</button><button class="btn" onclick="pn.sel = []; renderPiano()">Clear</button></div>`;
   }
   else if (isTest && pn.test.lv === 'keys') h += pnKeyboard(hl, pn.answered);
-  else if (isTest && !pn.choices && pn.answered) h += pnKeyboard(hl, true);
-  else if (isTest && !pn.choices) h += `<div class="pn-type"><input id="pn-type" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="characters"${c.type === 'note' && !pnParse(c.key).acc ? ' oninput="if(/^[a-gA-G]$/.test(this.value.trim())) pnTyped()"' : ''} placeholder="${c.type === 'note' ? (pnParse(c.key).acc ? 'Like F sharp or B flat' : 'Type the letter, like C') : c.type === 'chord' ? 'Like C major or A minor' : 'Like G or B flat'}" onkeydown="if(event.key==='Enter') pnTyped()"><button class="btn primary" onclick="pnTyped()">Check</button></div>`;
+  else if (isTest && !pn.choices && pn.answered) h += ['rhythm', 'interval'].includes(c.type) ? '' : pnKeyboard(hl, true);
+  else if (isTest && !pn.choices) h += `<div class="pn-type"><input id="pn-type" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="characters"${c.type === 'note' && !pnParse(c.key).acc ? ' oninput="if(/^[a-gA-G]$/.test(this.value.trim())) pnTyped()"' : ''} placeholder="${c.type === 'rhythm' ? 'Like 2, or 1/2' : c.type === 'interval' ? 'Like step up or skip down' : c.type === 'note' ? (pnParse(c.key).acc ? 'Like F sharp or B flat' : 'Type the letter, like C') : c.type === 'chord' ? 'Like C major or A minor' : 'Like G or B flat'}" onkeydown="if(event.key==='Enter') pnTyped()"><button class="btn primary" onclick="pnTyped()">Check</button></div>`;
   else if ((c.type === 'note' || c.type === 'find' || c.type === 'melody') && !isTest) h += pnKeyboard(hl, pn.answered);
   else {
     h += '<div class="pn-choices">' + pn.choices.map((x, i) => {
-      const want = c.type === 'note' ? pnLetter(c.key) : c.item;
+      const want = c.type === 'note' ? pnLetter(c.key) : c.type === 'rhythm' ? PN_BEATS[c.item] : c.item;
       const cls = pn.answered ? (x === want ? 'ok' : x === pn.given ? 'bad' : '') : '';
-      return `<button class="pn-choice ${cls}" onclick="pnPickChoice(${i})"${pn.answered ? ' disabled' : ''}>${c.type === 'note' ? x : pnChoiceText(c.deck, x)}</button>`;
+      return `<button class="pn-choice ${cls}" onclick="pnPickChoice(${i})"${pn.answered ? ' disabled' : ''}>${c.type === 'note' ? x : c.type === 'rhythm' ? pnBeatText(x) : pnChoiceText(c.deck, x)}</button>`;
     }).join('') + '</div>';
-    if (pn.answered) h += pnKeyboard(hl, true);
+    if (pn.answered && !['rhythm', 'interval'].includes(c.type)) h += pnKeyboard(hl, true);
   }
   if (pn.answered && (!pn.ok || pn.unlocked)) h += `<div class="pn-row"><button class="btn primary" onclick="pnNext()">Next →</button>${piano.prefs.sound === false ? '' : '<button class="btn" onclick="pnPlayCard(pn.card)">🔊 Hear it</button>'}</div>`;
   if (pn.view === 'practice' && pn.reviewIds && !pn.reviewIds.length) h += `<div class="pn-fb ok">All caught up on your misses! 🎉</div><div class="pn-row"><button class="btn primary" onclick="pnSetDeck(pn.deck === 'misses' ? 'treble' : pn.deck)">Back to regular practice</button></div>`;
@@ -4331,7 +4390,7 @@ function pnProgressHTML() {
   let h = '';
   const ds = pnDayStreak();
   if (ds) h += `<div class="pn-card pn-center">🔥 <b>${ds}-day streak</b> <span class="hint">· practice a little every day</span></div>`;
-  ['treble', 'bass', 'find', 'keysig', 'scale', 'chord'].forEach(d => {
+  ['treble', 'bass', 'interval', 'rhythm', 'find', 'keysig', 'scale', 'chord'].forEach(d => {
     const D = PN_DECKS[d], open = pnUnlocked(d), mastered = open.filter(id => (piano.cards[id] || {}).b >= 3).length;
     const best = piano.tests.filter(x => x.deck === d).reduce((m, x) => Math.max(m, x.pct), -1);
     h += `<div class="pn-card"><div class="pn-meta" style="margin:0"><b style="color:var(--text);font-size:14px">${D.em} ${D.name}</b><span>${open.length} of ${D.pool.length} open</span></div>
@@ -4358,7 +4417,7 @@ function renderPiano() {
   if (!piano.welcomed) h += '<div class="pn-welcome"><b>Merry Christmas! 🎄🎹</b>A little piano teacher, made just for you. Practice a few minutes a day, test yourself when you\'re ready, and watch the grades climb. Love, Michael<button onclick="pnDismissWelcome()" aria-label="Close">×</button></div>';
   const tab = (v, label) => `<button class="chip ${pn.view === v || (v === 'test' && ['results', 'speed', 'speedDone'].includes(pn.view)) ? 'on' : ''}" onclick="${v === 'test' && pn.view === 'test' ? '' : `pnSetView('${v}')`}">${label}</button>`;
   h += `<div class="pn-tabs">${tab('practice', 'Practice')}${tab('test', 'Test')}${tab('progress', 'Progress')}</div>`;
-  if (pn.view === 'practice') { const nm = pnMissIds().length; h += `<div class="chip-row">${nm || pn.deck === 'misses' ? `<button class="chip pn-miss-chip ${pn.deck === 'misses' ? 'on' : ''}" onclick="pnSetDeck('misses')">🔁 Misses (${pn.deck === 'misses' && pn.reviewIds ? pn.reviewIds.length : nm})</button>` : ''}${PN_ORDER.map(d => `<button class="chip ${pn.deck === d && !pn.reviewIds ? 'on' : ''}" onclick="pnSetDeck('${d}')">${PN_DECKS[d].short}</button>`).join('')}</div>` + pnQuestionHTML(); }
+  if (pn.view === 'practice') { const nm = pnMissIds().length; h += `<div class="chip-row pn-decks">${nm || pn.deck === 'misses' ? `<button class="chip pn-miss-chip ${pn.deck === 'misses' ? 'on' : ''}" onclick="pnSetDeck('misses')">🔁 Misses (${pn.deck === 'misses' && pn.reviewIds ? pn.reviewIds.length : nm})</button>` : ''}${PN_ORDER.map(d => `<button class="chip ${pn.deck === d && !pn.reviewIds ? 'on' : ''}" onclick="pnSetDeck('${d}')">${PN_DECKS[d].short}</button>`).join('')}</div>` + pnQuestionHTML(); }
   else if (pn.view === 'test') h += pn.test ? pnQuestionHTML() : pnTestPickerHTML();
   else if (pn.view === 'results') h += pnResultsHTML();
   else if (pn.view === 'speed') h += pnSpeedHTML();
@@ -4367,6 +4426,8 @@ function renderPiano() {
   el.innerHTML = h;
   const stage = document.getElementById('pn-stage');
   if (stage && pn.card && (pn.view === 'practice' || pn.view === 'speed' || (pn.view === 'test' && pn.test))) pnDraw(stage, pn.card, false);
+  const row = el.querySelector('.pn-decks'), on = row && row.querySelector('.chip.on');
+  if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;   // keep the chosen deck in view
   el.querySelectorAll('.pn-gstaff').forEach(g => { const [clef, i] = g.dataset.guide.split('|'); pnDrawGuide(g, clef, +i); });
   el.querySelectorAll('.pn-mini').forEach(m => { const mc = pnCard(m.dataset.card); if (mc.type === 'find') { m.classList.add('pn-letter'); m.textContent = pnNice(mc.item); } else pnDraw(m, mc, true); });
   if (pn.card && pn.card.type === 'find' && !pn.answered && pn.spoken !== pn.card && (pn.view === 'practice' || pn.view === 'test')) { pn.spoken = pn.card; pnSay(pn.card); }
