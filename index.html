@@ -3911,7 +3911,19 @@ function pnSetView(v) {
   renderPiano();
 }
 function pnSetDeck(d) { clearTimeout(pnAutoNext); pn.deck = d; pn.reviewIds = null; pn.unlocked = null; pnNext(); }
+function pnTestAdvance() {
+  clearTimeout(pnAutoNext);
+  const t = pn.test; t.i++; pn.answered = false; pn.given = null;
+  if (t.i >= t.qs.length) return pnFinishTest();
+  pn.card = pnCard(t.qs[t.i]); pn.choices = pnTestChoices(pn.card);
+  renderPiano();
+}
+function pnSaid(c, given) {             // what she answered, as words
+  if (typeof given === 'number') return PN_PC_NAME[given];
+  return c.type !== 'note' && PN_DECKS[c.deck].pool.includes(given) ? pnChoiceText(c.deck, given) : pnEsc(given);
+}
 function pnNext() {
+  if (pn.view === 'test') return pnTestAdvance();
   clearTimeout(pnAutoNext);
   const ids = pn.reviewIds && pn.reviewIds.length ? pn.reviewIds : pnUnlocked(pn.deck);
   pn.card = pnCard(pnPick(ids, pn.card && pn.card.id));
@@ -3938,12 +3950,14 @@ function pnPickChoice(i) { if (pn.choices && !pn.answered) pnAnswer(pn.choices[i
 function pnAnswer(given) {
   const c = pn.card, ok = pnCheck(c, given);
   pnRecord(c.id, ok);
-  if (pn.view === 'test') {                                 // tests don't show answers until the end
-    const t = pn.test; t.answers.push({ id: c.id, given, ok });
-    t.i++; savePiano();
-    if (t.i >= t.qs.length) return pnFinishTest();
-    pn.card = pnCard(t.qs[t.i]); pn.choices = pnTestChoices(pn.card);
-    return renderPiano();
+  if (pn.view === 'test') {
+    const t = pn.test; t.answers.push({ id: c.id, given, ok }); savePiano();
+    if (!t.now) return pnTestAdvance();                     // "at the end": no answers until the grade
+    pn.answered = true; pn.given = given; pn.ok = ok; pn.unlocked = null;   // "right away": show it, like practice
+    if (c.type !== 'note' || !ok) setTimeout(() => pnPlayCard(c), c.type === 'note' ? 350 : 0);
+    renderPiano();
+    if (ok) pnAutoNext = setTimeout(() => { if (pn.answered && pn.view === 'test') pnTestAdvance(); }, c.type === 'note' ? 900 : 1600);
+    return;
   }
   pn.answered = true; pn.given = given; pn.ok = ok;
   pn.streak = ok ? pn.streak + 1 : 0;
@@ -3959,7 +3973,7 @@ function pnStartTest(deck, lv = 'medium') {
   const pool = deck === 'both' ? [...pnTestPool('treble'), ...pnTestPool('bass')] : pnTestPool(deck);
   let qs = [];
   while (qs.length < PN_TEST_LEN) { let b = pnShuffle(pool); if (qs.length && b[0] === qs[qs.length - 1] && b.length > 1) b.push(b.shift()); qs = qs.concat(b); }
-  pn.test = { deck, lv, qs: qs.slice(0, PN_TEST_LEN), i: 0, answers: [], start: Date.now() };
+  pn.test = { deck, lv, now: !!piano.prefs.testNow, qs: qs.slice(0, PN_TEST_LEN), i: 0, answers: [], start: Date.now() };
   pn.view = 'test'; pn.card = pnCard(pn.test.qs[0]); pn.choices = pnTestChoices(pn.card);
   renderPiano();
 }
@@ -3978,6 +3992,7 @@ function pnPracticeMisses() {
   const t = pn.test; const ids = [...new Set(t.answers.filter(a => !a.ok).map(a => a.id))];
   pn.reviewIds = ids; pn.deck = t.deck; pn.view = 'practice'; pn.test = null; pnNext();
 }
+function pnSetTestNow(v) { piano.prefs.testNow = v; savePiano(); renderPiano(); }
 function pnToggleSound() { piano.prefs.sound = piano.prefs.sound === false; savePiano(); renderPiano(); }
 function pnToggleLabels() { piano.prefs.labels = !piano.prefs.labels; savePiano(); renderPiano(); }
 function pnDismissWelcome() { piano.welcomed = true; savePiano(); renderPiano(); }
@@ -4008,17 +4023,19 @@ function pnQuestionHTML() {
   const hl = {};
   if (pn.answered) {
     pnShowPcs(c).forEach(pc => { hl[pc] = c.type === 'note' ? 'ok' : 'show'; });
-    if (c.type === 'note' && !pn.ok) hl[pn.given] = 'bad';
+    if (c.type === 'note' && !pn.ok && typeof pn.given === 'number') hl[pn.given] = 'bad';
     const ans = pnAnswerText(c);
     if (pn.ok) h += `<div class="pn-fb ok">✓ ${ans}${pn.unlocked ? ` <br>🎉 New one unlocked: ${pn.unlocked}` : ''}<div class="why">${pnWhy(c)}</div></div>`;
-    else h += `<div class="pn-fb bad">Not quite: that's ${c.type === 'note' ? PN_PC_NAME[pn.given] : pnChoiceText(c.deck, pn.given)}. The answer is ${ans}.<div class="why">${pnWhy(c)}</div></div>`;
+    else h += `<div class="pn-fb bad">Not quite: you said ${pnSaid(c, pn.given)}. The answer is ${ans}.<div class="why">${pnWhy(c)}</div></div>`;
   }
-  if (isTest && pn.test.lv === 'keys') h += pnKeyboard({}, false);
+  if (isTest && pn.test.lv === 'keys') h += pnKeyboard(hl, pn.answered);
+  else if (isTest && !pn.choices && pn.answered) h += pnKeyboard(hl, true);
   else if (isTest && !pn.choices) h += `<div class="pn-type"><input id="pn-type" autocomplete="off" autocapitalize="characters" placeholder="${c.type === 'note' ? 'Type the letter, like C' : c.type === 'chord' ? 'Like C major or A minor' : 'Like G or B flat'}" onkeydown="if(event.key==='Enter') pnTyped()"><button class="btn primary" onclick="pnTyped()">Check</button></div>`;
   else if (c.type === 'note' && !isTest) h += pnKeyboard(hl, pn.answered);
   else {
     h += '<div class="pn-choices">' + pn.choices.map((x, i) => {
-      const cls = pn.answered ? (x === c.item ? 'ok' : x === pn.given ? 'bad' : '') : '';
+      const want = c.type === 'note' ? pnLetter(c.key) : c.item;
+      const cls = pn.answered ? (x === want ? 'ok' : x === pn.given ? 'bad' : '') : '';
       return `<button class="pn-choice ${cls}" onclick="pnPickChoice(${i})"${pn.answered ? ' disabled' : ''}>${c.type === 'note' ? x : pnChoiceText(c.deck, x)}</button>`;
     }).join('') + '</div>';
     if (pn.answered) h += pnKeyboard(hl, true);
@@ -4029,7 +4046,9 @@ function pnQuestionHTML() {
   return h + '</div>';
 }
 function pnTestPickerHTML() {
-  let h = `<p class="hint" style="margin-bottom:10px">${PN_TEST_LEN} questions on what you've been practicing. No answers until the end, then a grade and a review of every miss.</p>`;
+  const now = !!piano.prefs.testNow;
+  let h = `<p class="hint" style="margin-bottom:8px">${PN_TEST_LEN} questions on what you've been practicing, then a grade and a review of every miss.</p>`;
+  h += `<div class="chip-row" style="margin-top:0"><span class="hint" style="align-self:center">Answers:</span><button class="chip ${now ? 'on' : ''}" onclick="pnSetTestNow(true)">Right away</button><button class="chip ${now ? '' : 'on'}" onclick="pnSetTestNow(false)">At the end</button></div>`;
   h += '<div class="pn-card" style="padding:10px 12px">' + Object.entries(PN_TEST_LEVELS).map(([k, L]) => `<div class="hint" style="margin:5px 0;line-height:20px"><span class="pn-pill" style="background:${PN_LEVEL_COLOR[k]};font-size:11px">${L.name}</span> ${L.blurb}</div>`).join('') + '</div>';
   PN_ORDER.forEach(d => {
     const D = PN_DECKS[d];
@@ -4050,7 +4069,7 @@ function pnResultsHTML() {
   if (misses.length) {
     h += '<div class="pn-card"><h3 style="margin-bottom:4px">Review what you missed</h3>';
     misses.forEach((a, i) => {
-      const c = pnCard(a.id), said = typeof a.given === 'number' ? PN_PC_NAME[a.given] : (c.type === 'note' || !PN_DECKS[c.deck].pool.includes(a.given)) ? pnEsc(a.given) : pnChoiceText(c.deck, a.given);
+      const c = pnCard(a.id), said = pnSaid(c, a.given);
       h += `<div class="pn-miss"><div class="pn-staff pn-mini" data-card="${a.id}"></div><div>You said <s>${said}</s><br>Answer: <b>${pnAnswerText(c)}</b><div class="hint" style="margin-top:3px">${pnWhy(c)}</div></div></div>`;
     });
     h += '</div>';
