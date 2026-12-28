@@ -4233,7 +4233,7 @@ const PN_TEST_KEY = 'trailhead-piano-test';
 function pnSaveTest() { try { if (pn.test && pn.view === 'test') localStorage.setItem(PN_TEST_KEY, JSON.stringify(pn.test)); else localStorage.removeItem(PN_TEST_KEY); } catch {} }
 function pnResumeTest() {
   let t = null; try { t = JSON.parse(localStorage.getItem(PN_TEST_KEY)); } catch {}
-  if (!t || !t.qs || t.i >= t.qs.length || Date.now() - t.start > 12 * 3600 * 1000) { try { localStorage.removeItem(PN_TEST_KEY); } catch {} return false; }
+  if (!t || !t.qs || t.i >= t.qs.length || Date.now() - t.start > 12 * 3600 * 1000 || t.start < (piano.resetAt || 0)) { try { localStorage.removeItem(PN_TEST_KEY); } catch {} return false; }   // a fresh start drops any half-done test from before it
   t.i = Math.max(t.i, (t.answers || []).length);                    // "right away" saves the answer before moving on
   if (t.i >= t.qs.length) { try { localStorage.removeItem(PN_TEST_KEY); } catch {} pn.test = t; pn.view = 'test'; pnFinishTest(); return true; }   // every answer was in: grade it once
   pn.test = t; pn.view = 'test'; pn.card = pnCard(t.qs[t.i]); pn.choices = pnTestChoices(pn.card); pn.answered = false; pn.sel = [];
