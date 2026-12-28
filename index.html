@@ -513,6 +513,7 @@
     <div class="header-menu" id="header-menu">
       <button class="header-action" onclick="cloudAccountClick()" id="cloud-btn" style="display:none">☁ Sign in</button>
       <button class="header-action" onclick="toggleTheme()" id="theme-btn">🌙 Theme</button>
+      <button class="header-action" onclick="refreshApp()">🔄 Refresh</button>
     </div>
   </div>
 </header>
@@ -996,6 +997,11 @@ function switchTab(t) {
 }
 
 // ═════════════════════════════ HEADER MENU + NAV AUTO-HIDE ═════════════════
+// Load the newest version: phones may keep the app for up to 10 minutes (GitHub Pages cache), and swiping it away doesn't clear that.
+function refreshApp() {
+  if (typeof pnSaveTimer !== 'undefined' && pnSaveTimer) { clearTimeout(pnSaveTimer); pnSaveTimer = null; cloudPush('piano'); }   // don't lose an answer still waiting to sync
+  setTimeout(() => location.replace(location.pathname + '?v=' + Date.now()), 300);
+}
 function toggleHeaderMenu(e) {
   e.stopPropagation();
   document.getElementById('header-menu').classList.toggle('open');
