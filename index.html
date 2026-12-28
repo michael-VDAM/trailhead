@@ -4532,8 +4532,9 @@ const CLOUD_COLLECTIONS = {
     get: () => piano,
     set: v => { if (v && v.v) {
       if (piano.ts && (v.ts || 0) === piano.ts) return;                                   // our own push echoing back: re-rendering would wipe what she's typing
-      const mine = pnTotal(piano), theirs = pnTotal(v);                                    // answers only ever grow, so the copy with more of them wins; a tie goes to the newer one
-      if (mine > theirs || (mine === theirs && (piano.ts || 0) > (v.ts || 0))) { setTimeout(() => cloudPush('piano'), 0); return; }   // keep ours, send it up
+      const vr = v.resetAt || 0, pr = piano.resetAt || 0;                                 // a deliberate fresh start beats everything older
+      const mine = pnTotal(piano), theirs = pnTotal(v);                                    // otherwise answers only ever grow, so the copy with more of them wins; a tie goes to the newer one
+      if (vr < pr || (vr === pr && (mine > theirs || (mine === theirs && (piano.ts || 0) > (v.ts || 0))))) { setTimeout(() => cloudPush('piano'), 0); return; }   // keep ours, send it up
       piano = v; piano.cards ||= {}; piano.level ||= {}; piano.tests ||= []; piano.days ||= {}; piano.prefs ||= { labels: true }; pnMigrate(piano); try { localStorage.setItem(PIANO_KEY, JSON.stringify(v)); } catch {} renderPiano(); } } },
 };
 function ownerKey(coll) { return CLOUD_COLLECTIONS[coll].owner === 'me' ? cloudUser.id : 'shared'; }
